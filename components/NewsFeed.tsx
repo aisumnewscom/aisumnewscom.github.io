@@ -64,9 +64,9 @@ function getClientAdSeed(): number {
 }
 
 function pickRandomAdInterval(seed: number, stepIndex: number): number {
-  // Deterministic 2 or 3 gap derived from session random seed + slot index
+  // Deterministic 3 to 7 gap derived from session random seed + slot index
   const mixed = Math.imul(seed ^ (stepIndex + 1), 2654435761) >>> 0;
-  return (mixed & 1) === 0 ? 2 : 3;
+  return (mixed % 5) + 3;
 }
 
 type FeedGridItem =
@@ -79,7 +79,7 @@ function buildFeedWithAds(
 ) {
   let itemsSinceLastAd = 0;
   let adSlotIndex = 0;
-  let nextAdGap = adSeed > 0 ? pickRandomAdInterval(adSeed, adSlotIndex) : 2;
+  let nextAdGap = adSeed > 0 ? pickRandomAdInterval(adSeed, adSlotIndex) : 3;
 
   const result: Array<(typeof groups)[number] & {items: FeedGridItem[]}> = [];
 
