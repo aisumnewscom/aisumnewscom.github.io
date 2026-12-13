@@ -522,7 +522,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                       className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/60 to-transparent lg:hidden"
                     />
 
-                    <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-6 pr-28 sm:px-8 sm:pb-7 sm:pr-32 lg:hidden">
+                    <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-7 sm:px-8 sm:pb-8 lg:hidden">
                       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
                         <Link
                           href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
@@ -548,7 +548,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                       </div>
 
                       <h1
-                        className={`font-serif font-semibold leading-[1.24] tracking-[-0.01em] text-white [text-wrap:balance] ${
+                        className={`w-full font-serif font-semibold leading-[1.24] tracking-[-0.01em] text-white [text-wrap:pretty] ${
                           currentArticle.title.length > 95
                             ? 'text-[17px] sm:text-xl'
                             : currentArticle.title.length > 65
@@ -635,7 +635,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                         </div>
 
                         <h1
-                          className={`mb-3.5 font-serif font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:balance] dark:text-[#F3F0EA] ${
+                          className={`mb-3.5 w-full font-serif font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:pretty] dark:text-[#F3F0EA] ${
                             currentArticle.title.length > 90
                               ? 'text-xl'
                               : 'text-2xl'
