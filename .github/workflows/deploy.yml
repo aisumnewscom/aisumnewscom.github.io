@@ -34,7 +34,7 @@ jobs:
         env:
           GITHUB_PAGES: "true"
           NEXT_PUBLIC_BASE_PATH: ${{ github.event.repository.name == format('{0}.github.io', github.repository_owner) && '' || format('/{0}', github.event.repository.name) }}
-          WEBSITE_URL: ${{ vars.WEBSITE_URL }}
+          website_url: ${{ vars.website_url || vars.WEBSITE_URL || 'https://www.narzary.com/inbrief' }}
           SITE_URL: "https://${{ github.repository_owner }}.github.io${{ github.event.repository.name == format('{0}.github.io', github.repository_owner) && '' || format('/{0}', github.event.repository.name) }}"
           NEXT_PUBLIC_SUPABASE_URL: "https://supabase.narzary.com"
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_tzRsj34yF1mgWhTzOKJLDD_c6vOL8xK"

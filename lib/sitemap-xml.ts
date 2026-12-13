@@ -18,8 +18,8 @@ export function resolveSitemapBaseUrl(): string {
     : '';
 
   const explicitWebsiteUrl =
-    process.env.WEBSITE_URL ||
     process.env.website_url ||
+    process.env.WEBSITE_URL ||
     process.env.NEXT_PUBLIC_WEBSITE_URL;
 
   if (explicitWebsiteUrl && explicitWebsiteUrl.trim()) {
