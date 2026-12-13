@@ -18,6 +18,7 @@ interface AdSenseUnitProps {
 }
 
 interface FallbackAdTarget {
+  title: string;
   domain: string;
   href: string;
   tagline: string;
@@ -25,14 +26,16 @@ interface FallbackAdTarget {
 
 const FALLBACK_ADS: FallbackAdTarget[] = [
   {
-    domain: 'www.alayaran.com',
-    href: 'https://www.alayaran.com',
+    title: 'alayaran.com',
+    domain: 'alayaran.com',
+    href: 'https://alayaran.com',
     tagline: 'Explore language tools, open resources, and projects on Alayaran.',
   },
   {
-    domain: 'buntha.com',
-    href: 'https://buntha.com',
-    tagline: 'Discover featured projects, stories, and updates on Buntha.',
+    title: 'Echo AI Search Engine',
+    domain: 'echo.narzary.com',
+    href: 'https://echo.narzary.com',
+    tagline: 'Fast, focused AI search engine on echo.narzary.com.',
   },
 ];
 
@@ -208,9 +211,14 @@ export default function AdSenseUnit({
             </div>
 
             <div className="mt-12 border-t-2 border-[#B43B1B] pt-5 dark:border-[#E05A36]">
-              <p className="font-serif text-xl font-semibold tracking-tight text-[#181613] break-words transition-colors group-hover:text-[#B43B1B] dark:text-[#F3F0EA] dark:group-hover:text-[#E05A36]">
-                {fallback.domain}
+              <p className="font-serif text-xl font-semibold leading-snug tracking-tight text-[#181613] break-words transition-colors group-hover:text-[#B43B1B] dark:text-[#F3F0EA] dark:group-hover:text-[#E05A36]">
+                {fallback.title}
               </p>
+              {fallback.title !== fallback.domain && (
+                <p className="mt-1.5 text-[11px] font-medium text-[#857E73] dark:text-[#8E887E]">
+                  {fallback.domain}
+                </p>
+              )}
               <p className="mt-3 text-xs leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
                 {fallback.tagline}
               </p>
