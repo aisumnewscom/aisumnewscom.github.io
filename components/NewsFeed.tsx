@@ -15,6 +15,7 @@ import {AlertCircle, Loader2, RefreshCw, Search, X} from 'lucide-react';
 import Header from './Header';
 import ArticleCard from './ArticleCard';
 import ShareModal from './ShareModal';
+import AdSenseUnit from './AdSenseUnit';
 import {useTheme} from './ThemeProvider';
 import {InbriefArticle, formatPublisherName} from '@/lib/supabase';
 import {
@@ -53,11 +54,67 @@ interface ShareModalState {
 }
 
 const emptySubscribe = () => () => {};
+let clientAdSeed: number | null = null;
+
+function getClientAdSeed(): number {
+  if (clientAdSeed === null) {
+    clientAdSeed = Math.floor(Math.random() * 1_000_000) + 1;
+  }
+  return clientAdSeed;
+}
+
+function pickRandomAdInterval(seed: number, stepIndex: number): number {
+  // Deterministic 2 or 3 gap derived from session random seed + slot index
+  const mixed = Math.imul(seed ^ (stepIndex + 1), 2654435761) >>> 0;
+  return (mixed & 1) === 0 ? 2 : 3;
+}
+
+type FeedGridItem =
+  | {type: 'article'; article: InbriefArticle}
+  | {type: 'ad'; key: string};
+
+function buildFeedWithAds(
+  groups: ReturnType<typeof groupArticlesByPeriod>,
+  adSeed: number
+) {
+  let itemsSinceLastAd = 0;
+  let adSlotIndex = 0;
+  let nextAdGap = adSeed > 0 ? pickRandomAdInterval(adSeed, adSlotIndex) : 2;
+
+  const result: Array<(typeof groups)[number] & {items: FeedGridItem[]}> = [];
+
+  for (const group of groups) {
+    const items: FeedGridItem[] = [];
+
+    for (const article of group.articles) {
+      items.push({type: 'article', article});
+      itemsSinceLastAd += 1;
+
+      if (adSeed > 0 && itemsSinceLastAd >= nextAdGap) {
+        items.push({
+          type: 'ad',
+          key: `inbrief-ad-${group.key}-${adSlotIndex}`,
+        });
+        itemsSinceLastAd = 0;
+        adSlotIndex += 1;
+        nextAdGap = pickRandomAdInterval(adSeed, adSlotIndex);
+      }
+    }
+
+    result.push({
+      ...group,
+      items,
+    });
+  }
+
+  return result;
+}
 
 export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   const router = useRouter();
   const {theme} = useTheme();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const adSeed = useSyncExternalStore(emptySubscribe, getClientAdSeed, () => 0);
   const store = useSyncExternalStore(
     subscribeArticleStore,
     getArticleStoreSnapshot,
@@ -247,6 +304,10 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   const groupedArticles = useMemo(() => {
     return groupArticlesByPeriod(filteredArticles, timeGrouping);
   }, [filteredArticles, timeGrouping]);
+
+  const groupedFeedWithAds = useMemo(() => {
+    return buildFeedWithAds(groupedArticles, adSeed);
+  }, [groupedArticles, adSeed]);
 
   // Counts per category for subtle index clarity
   const categoryCounts = useMemo(() => {
@@ -598,7 +659,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
             )}
 
           {/* Chronologically Grouped Editorial Feed (Latest First) */}
-          {groupedArticles.length > 0 && (
+          {groupedFeedWithAds.length > 0 && (
             <>
               <motion.div
                 key={`${selectedCategorySlug ?? 'all'}-${timeGrouping}`}
@@ -607,7 +668,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 transition={{duration: 0.14, ease: [0.16, 1, 0.3, 1]}}
                 className="mt-6 space-y-10"
               >
-                {groupedArticles.map((group) => (
+                {groupedFeedWithAds.map((group) => (
                   <section
                     key={group.key}
                     aria-labelledby={`group-heading-${group.key}`}
@@ -633,16 +694,27 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                     </div>
 
                     <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                      {group.articles.map((article) => (
-                        <ArticleCard
-                          key={article.id}
-                          article={article}
-                          activeCategorySlug={selectedCategorySlug}
-                          onSelectCategory={handleSelectCategory}
-                          onShare={handleShare}
-                          isSharing={sharingArticleId === article.id}
-                        />
-                      ))}
+                      {group.items.map((item) =>
+                        item.type === 'article' ? (
+                          <ArticleCard
+                            key={item.article.id}
+                            article={item.article}
+                            activeCategorySlug={selectedCategorySlug}
+                            onSelectCategory={handleSelectCategory}
+                            onShare={handleShare}
+                            isSharing={sharingArticleId === item.article.id}
+                          />
+                        ) : (
+                          <AdSenseUnit
+                            key={item.key}
+                            variant="card"
+                            adClient="ca-pub-0175657744917151"
+                            adSlot="8597992858"
+                            adFormat="auto"
+                            ariaLabel="Inbrief advertisement"
+                          />
+                        )
+                      )}
                     </div>
                   </section>
                 ))}
