@@ -17,13 +17,22 @@ export function resolveSitemapBaseUrl(): string {
     ? `/${rawBasePath.replace(/^\/+|\/+$/g, '')}`
     : '';
 
-  const explicit =
+  const explicitWebsiteUrl =
+    process.env.WEBSITE_URL ||
+    process.env.website_url ||
+    process.env.NEXT_PUBLIC_WEBSITE_URL;
+
+  if (explicitWebsiteUrl && explicitWebsiteUrl.trim()) {
+    return explicitWebsiteUrl.trim().replace(/\/+$/, '');
+  }
+
+  const explicitSiteUrl =
     process.env.SITE_URL ||
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.APP_URL;
 
-  if (explicit && explicit.trim()) {
-    const cleanExplicit = explicit.trim().replace(/\/+$/, '');
+  if (explicitSiteUrl && explicitSiteUrl.trim()) {
+    const cleanExplicit = explicitSiteUrl.trim().replace(/\/+$/, '');
     if (normalizedBasePath && !cleanExplicit.endsWith(normalizedBasePath)) {
       return `${cleanExplicit}${normalizedBasePath}`;
     }
