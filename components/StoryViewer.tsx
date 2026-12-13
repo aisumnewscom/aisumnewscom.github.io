@@ -482,8 +482,8 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                   onPointerCancel={finishPointerDrag}
                   className="flex min-h-[100dvh] cursor-grab touch-pan-x flex-col bg-white select-none active:cursor-grabbing lg:min-h-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#E6E1D6] dark:bg-[#1A1917] dark:lg:border-[#2B2925]"
                 >
-                  {/* Top Image + Mobile/Tablet Floating Controls + Middle-Right inbrief Stamp */}
-                  <div className="relative h-56 w-full shrink-0 bg-[#EDE8DD] sm:h-72 lg:h-64 dark:bg-[#23211E]">
+                  {/* Upper Half on Mobile & Tablet (50dvh: Image + Title + Floating Controls + Middle-Right inbrief Stamp) */}
+                  <div className="relative h-[50dvh] w-full shrink-0 bg-[#1B1916] lg:h-64 dark:bg-[#23211E]">
                     {currentArticle.image_url && !failedImageIds[currentArticle.id] ? (
                       <img
                         src={currentArticle.image_url}
@@ -499,22 +499,66 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#EFECE4] to-[#E3DDD0] p-6 pt-16 lg:pt-6 dark:from-[#23211E] dark:to-[#171614]">
+                      <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#28241F] to-[#151311] p-6 pt-16 lg:from-[#EFECE4] lg:to-[#E3DDD0] lg:pt-6 dark:from-[#23211E] dark:to-[#171614]">
                         <Newspaper
-                          className="h-6 w-6 text-[#B43B1B] dark:text-[#E05A36]"
+                          className="h-6 w-6 text-[#E05A36] lg:text-[#B43B1B] dark:text-[#E05A36]"
                           aria-hidden="true"
                         />
-                        <p className="font-serif text-lg font-medium text-[#181613]/80 dark:text-[#F3F0EA]/80">
+                        <p className="hidden font-serif text-lg font-medium text-[#181613]/80 lg:block dark:text-[#F3F0EA]/80">
                           {currentArticle.category || 'Top Story'}
                         </p>
                       </div>
                     )}
 
-                    {/* Subtle top gradient scrim on mobile/tablet for overlaid controls */}
+                    {/* Subtle top gradient scrim on mobile/tablet for overlaid navigation controls */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/50 to-transparent lg:hidden"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 to-transparent lg:hidden"
                     />
+
+                    {/* Bottom contrast scrim & Title inside upper 50dvh on mobile/tablet */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/90 via-black/60 to-transparent lg:hidden"
+                    />
+
+                    <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-6 pr-28 sm:px-8 sm:pb-7 sm:pr-32 lg:hidden">
+                      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
+                        <Link
+                          href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
+                          className="font-medium text-[#FF8C69] hover:underline"
+                        >
+                          {currentArticle.category || 'General'}
+                        </Link>
+                        {formatPublishedDate(currentArticle.published_at) && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <time
+                              dateTime={currentArticle.published_at ?? undefined}
+                              className="tabular-nums"
+                            >
+                              {formatPublishedDate(currentArticle.published_at)}
+                            </time>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {estimateReadSeconds(currentArticle.body)}
+                        </span>
+                      </div>
+
+                      <h1
+                        className={`font-serif font-semibold leading-[1.24] tracking-[-0.01em] text-white [text-wrap:balance] ${
+                          currentArticle.title.length > 95
+                            ? 'text-[17px] sm:text-xl'
+                            : currentArticle.title.length > 65
+                              ? 'text-lg sm:text-[22px]'
+                              : 'text-xl sm:text-2xl'
+                        }`}
+                      >
+                        {currentArticle.title}
+                      </h1>
+                    </div>
 
                     {/* Mobile & Tablet Floating Back Button */}
                     <Link
@@ -561,43 +605,60 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                     </div>
                   </div>
 
-                  {/* Story Title & Full Summary Body (no internal scrollable box) */}
-                  <div className="flex-1 px-5 pt-6 pb-5 sm:px-8 sm:pt-7 sm:pb-6">
-                    <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5C574F] dark:text-[#A59F95]">
-                      <Link
-                        href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
-                        className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
-                      >
-                        {currentArticle.category || 'General'}
-                      </Link>
-                      {formatPublishedDate(currentArticle.published_at) && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <time
-                            dateTime={currentArticle.published_at ?? undefined}
-                            className="tabular-nums"
+                  {/* Lower Half on Mobile & Tablet (50dvh: Body Text + Footer); Desktop shows Title + Body */}
+                  <div className="flex flex-1 flex-col justify-between px-5 pt-6 pb-4 sm:px-8 sm:pt-7 sm:pb-5 lg:block lg:pb-6">
+                    <div>
+                      {/* Desktop-only Metadata & Title (on mobile/tablet these live in the upper 50dvh half) */}
+                      <div className="hidden lg:block">
+                        <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5C574F] dark:text-[#A59F95]">
+                          <Link
+                            href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
+                            className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
                           >
-                            {formatPublishedDate(currentArticle.published_at)}
-                          </time>
-                        </>
-                      )}
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">
-                        {estimateReadSeconds(currentArticle.body)}
-                      </span>
+                            {currentArticle.category || 'General'}
+                          </Link>
+                          {formatPublishedDate(currentArticle.published_at) && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <time
+                                dateTime={currentArticle.published_at ?? undefined}
+                                className="tabular-nums"
+                              >
+                                {formatPublishedDate(currentArticle.published_at)}
+                              </time>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {estimateReadSeconds(currentArticle.body)}
+                          </span>
+                        </div>
+
+                        <h1
+                          className={`mb-3.5 font-serif font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:balance] dark:text-[#F3F0EA] ${
+                            currentArticle.title.length > 90
+                              ? 'text-xl'
+                              : 'text-2xl'
+                          }`}
+                        >
+                          {currentArticle.title}
+                        </h1>
+                      </div>
+
+                      <p
+                        className={`text-[#3F3B36] dark:text-[#D1CBC0] ${
+                          currentArticle.body.length > 420
+                            ? 'text-[14px] leading-[1.58] sm:text-[15px] sm:leading-[1.64]'
+                            : 'text-[15px] leading-[1.66] sm:text-base sm:leading-[1.68]'
+                        }`}
+                      >
+                        {currentArticle.body}
+                      </p>
                     </div>
-
-                    <h1 className="font-serif text-xl font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:balance] sm:text-[22px] md:text-2xl dark:text-[#F3F0EA]">
-                      {currentArticle.title}
-                    </h1>
-
-                    <p className="mt-3.5 text-[15px] leading-[1.66] text-[#3F3B36] sm:text-[15.5px] dark:text-[#D1CBC0]">
-                      {currentArticle.body}
-                    </p>
                   </div>
 
                   {/* Bottom Card Footer: Original Source and Subtle Read / Share Controls */}
-                  <footer className="mt-auto border-t border-[#ECE7DD] bg-[#F8F6F1]/75 px-5 py-3 sm:px-8 dark:border-[#2B2925] dark:bg-[#141312]">
+                  <footer className="mt-auto shrink-0 border-t border-[#ECE7DD] bg-[#F8F6F1]/75 px-5 py-3 sm:px-8 dark:border-[#2B2925] dark:bg-[#141312]">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] font-medium text-[#857E73] dark:text-[#8E887E]">

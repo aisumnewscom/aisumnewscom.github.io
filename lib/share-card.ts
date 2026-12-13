@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import {
   InbriefArticle,
   formatPublishedDate,
@@ -19,14 +20,21 @@ export interface ShareOutcome {
   assets: GeneratedShareAssets;
 }
 
-function loadCorsImage(url: string, timeoutMs = 3500): Promise<HTMLImageElement | null> {
+interface LoadedArticleMedia {
+  image: HTMLImageElement | null;
+  file: File | null;
+}
+
+function loadImageFromSrc(src: string, useCors: boolean, timeoutMs = 3000): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
-    if (!url) {
+    if (!src) {
       resolve(null);
       return;
     }
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (useCors) {
+      img.crossOrigin = 'anonymous';
+    }
     let settled = false;
 
     const timer = window.setTimeout(() => {
@@ -52,37 +60,73 @@ function loadCorsImage(url: string, timeoutMs = 3500): Promise<HTMLImageElement 
       }
     };
 
-    img.src = url;
+    img.src = src;
   });
 }
 
-async function fetchArticleImageAsFile(
-  imageUrl: string | null,
-  articleId: number
-): Promise<File | null> {
-  if (!imageUrl) return null;
+async function fetchBlobImage(
+  fetchUrl: string,
+  articleId: number,
+  timeoutMs: number
+): Promise<LoadedArticleMedia | null> {
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2500);
-    const response = await fetch(imageUrl, {
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const response = await fetch(fetchUrl, {
       mode: 'cors',
       signal: controller.signal,
     });
     window.clearTimeout(timer);
     if (!response.ok) return null;
+
     const blob = await response.blob();
     if (!blob.type.startsWith('image/')) return null;
+
     const ext = blob.type.includes('png')
       ? 'png'
       : blob.type.includes('webp')
         ? 'webp'
         : 'jpg';
-    return new File([blob], `article-image-${articleId}.${ext}`, {
+    const file = new File([blob], `article-image-${articleId}.${ext}`, {
       type: blob.type,
     });
+
+    const objectUrl = URL.createObjectURL(blob);
+    const image = await loadImageFromSrc(objectUrl, false, 2500);
+    URL.revokeObjectURL(objectUrl);
+
+    if (!image) return null;
+    return {image, file};
   } catch {
     return null;
   }
+}
+
+async function loadArticleMedia(
+  imageUrl: string | null,
+  articleId: number
+): Promise<LoadedArticleMedia> {
+  if (!imageUrl) return {image: null, file: null};
+  const safeImageUrl = getSafeExternalUrl(imageUrl);
+  if (!safeImageUrl) return {image: null, file: null};
+
+  // 1. Direct CORS fetch (fastest when publisher allows CORS)
+  const direct = await fetchBlobImage(safeImageUrl, articleId, 2200);
+  if (direct) return direct;
+
+  // 2. Direct <img> with crossOrigin="anonymous"
+  const directImg = await loadImageFromSrc(safeImageUrl, true, 2200);
+  if (directImg) return {image: directImg, file: null};
+
+  // 3. CORS-enabled image proxy fallback so publisher images still render on the canvas
+  const proxiedWsrv = `https://wsrv.nl/?url=${encodeURIComponent(safeImageUrl)}&w=1080&output=jpg`;
+  const viaProxy = await fetchBlobImage(proxiedWsrv, articleId, 3800);
+  if (viaProxy) return viaProxy;
+
+  const proxyImg = await loadImageFromSrc(proxiedWsrv, true, 3200);
+  if (proxyImg) return {image: proxyImg, file: null};
+
+  return {image: null, file: null};
 }
 
 function wrapTextLines(
@@ -147,9 +191,64 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawQrCodeOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  url: string,
+  centerX: number,
+  topY: number,
+  boxSize: number,
+  borderColor: string,
+  mutedColor: string
+) {
+  try {
+    const qr = QRCode.create(url, {errorCorrectionLevel: 'M'});
+    const moduleCount = qr.modules.size;
+    const padding = 10;
+    const available = boxSize - padding * 2;
+    const cellSize = Math.floor(available / moduleCount);
+    const actualQrSize = cellSize * moduleCount;
+    const boxX = Math.round(centerX - boxSize / 2);
+
+    // Crisp white quiet-zone card so cameras scan reliably in both light & dark themes
+    drawRoundedRect(ctx, boxX, topY, boxSize, boxSize, 12);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = borderColor;
+    ctx.stroke();
+
+    const startX = Math.round(boxX + (boxSize - actualQrSize) / 2);
+    const startY = Math.round(topY + (boxSize - actualQrSize) / 2);
+
+    ctx.fillStyle = '#111110';
+    for (let row = 0; row < moduleCount; row++) {
+      for (let col = 0; col < moduleCount; col++) {
+        if (qr.modules.get(row, col)) {
+          ctx.fillRect(
+            startX + col * cellSize,
+            startY + row * cellSize,
+            cellSize,
+            cellSize
+          );
+        }
+      }
+    }
+
+    ctx.fillStyle = mutedColor;
+    ctx.font = '500 15px system-ui, -apple-system, sans-serif';
+    const caption = 'Scan to open story';
+    const captionW = ctx.measureText(caption).width;
+    ctx.fillText(caption, centerX - captionW / 2, topY + boxSize + 20);
+  } catch {
+    // Skip QR rendering if URL cannot be encoded
+  }
+}
+
 export async function generateArticleShareImage(
   article: InbriefArticle,
-  theme: 'light' | 'dark' = 'light'
+  theme: 'light' | 'dark' = 'light',
+  preloadedImage?: HTMLImageElement | null,
+  articleShareUrl?: string
 ): Promise<GeneratedShareAssets> {
   const width = 1080;
   const height = 1350;
@@ -204,10 +303,11 @@ export async function generateArticleShareImage(
   ctx.stroke();
   ctx.clip();
 
-  const imageH = Math.round(cardH * 0.43);
-  const loadedImage = article.image_url
-    ? await loadCorsImage(article.image_url)
-    : null;
+  const imageH = Math.round(cardH * 0.39);
+  const loadedImage =
+    preloadedImage !== undefined
+      ? preloadedImage
+      : (await loadArticleMedia(article.image_url, article.id)).image;
 
   if (loadedImage && loadedImage.width > 0 && loadedImage.height > 0) {
     const scale = Math.max(cardW / loadedImage.width, imageH / loadedImage.height);
@@ -284,68 +384,105 @@ export async function generateArticleShareImage(
   ctx.font = '700 24px Georgia, serif';
   ctx.fillText('inbrief', markX + 40, badgeY + 36);
 
-  // Content area
+  // Content area + Bottom Footer budget
   const contentX = cardX + 56;
   const contentW = cardW - 112;
-  let cursorY = seamY + 70;
+  const footerY = cardY + cardH - 188;
+  let cursorY = seamY + 66;
 
   const dateText = formatPublishedDate(article.published_at);
   const metaText = [article.category || 'News', dateText].filter(Boolean).join('  ·  ');
   ctx.fillStyle = palette.accent;
-  ctx.font = '600 21px system-ui, -apple-system, sans-serif';
+  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
   ctx.fillText(metaText, contentX, cursorY);
 
-  cursorY += 52;
+  cursorY += 48;
 
   ctx.fillStyle = palette.ink;
-  ctx.font = '700 40px Georgia, Cambria, serif';
+  ctx.font = '700 38px Georgia, Cambria, serif';
   const titleLines = wrapTextLines(ctx, article.title, contentW, 4);
   for (const line of titleLines) {
     ctx.fillText(line, contentX, cursorY);
-    cursorY += 50;
+    cursorY += 48;
   }
 
-  cursorY += 16;
+  cursorY += 14;
 
+  const bodyLineHeight = 35;
+  const maxBodyLines = Math.max(
+    2,
+    Math.min(6, Math.floor((footerY - 28 - cursorY) / bodyLineHeight))
+  );
   ctx.fillStyle = palette.muted;
-  ctx.font = '400 25px system-ui, -apple-system, sans-serif';
-  const bodyLines = wrapTextLines(ctx, article.body, contentW, 6);
+  ctx.font = '400 24px system-ui, -apple-system, sans-serif';
+  const bodyLines = wrapTextLines(ctx, article.body, contentW, maxBodyLines);
   for (const line of bodyLines) {
     ctx.fillText(line, contentX, cursorY);
-    cursorY += 37;
+    cursorY += bodyLineHeight;
   }
 
-  // Footer attribution strip with source link domain
-  const footerY = cardY + cardH - 104;
+  // Bottom 3-column footer: Left (Source), Center (QR code of article URL), Right (inbrief brand & date)
   ctx.fillStyle = palette.border;
   ctx.fillRect(contentX, footerY, contentW, 2);
 
+  const shareUrlForQr = articleShareUrl || buildArticleShareUrl(article);
+  const qrBoxSize = 124;
+  const centerX = cardX + cardW / 2;
+  drawQrCodeOnCanvas(
+    ctx,
+    shareUrlForQr,
+    centerX,
+    footerY + 20,
+    qrBoxSize,
+    palette.border,
+    palette.muted
+  );
+
+  // Left bottom item: Original Source & Domain
+  const sideMaxWidth = 310;
   const publisher = formatPublisherName(article.publisher_name, article.source_url);
   ctx.fillStyle = palette.muted;
-  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Source:', contentX, footerY + 42);
+  ctx.font = '500 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Original source', contentX, footerY + 52);
 
   ctx.fillStyle = palette.ink;
-  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText(publisher, contentX + 82, footerY + 42);
+  ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+  const pubLine = wrapTextLines(ctx, publisher, sideMaxWidth, 1)[0] || publisher;
+  ctx.fillText(pubLine, contentX, footerY + 86);
 
   const safeUrl = getSafeExternalUrl(article.source_url);
   if (safeUrl) {
     try {
       const host = new URL(safeUrl).hostname.replace(/^www\./, '');
       ctx.fillStyle = palette.muted;
-      ctx.font = '400 18px system-ui, -apple-system, sans-serif';
-      ctx.fillText(host, contentX, footerY + 72);
+      ctx.font = '400 17px system-ui, -apple-system, sans-serif';
+      const hostLine = wrapTextLines(ctx, host, sideMaxWidth, 1)[0] || host;
+      ctx.fillText(hostLine, contentX, footerY + 116);
     } catch {
       // Ignore host parsing error
     }
   }
 
+  // Right bottom item: inbrief branding & edition info
+  const rightEdge = contentX + contentW;
   ctx.fillStyle = palette.accent;
-  ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-  const ctaLabel = 'inbrief summary';
-  const ctaWidth = ctx.measureText(ctaLabel).width;
-  ctx.fillText(ctaLabel, contentX + contentW - ctaWidth, footerY + 46);
+  ctx.font = '700 24px Georgia, serif';
+  const brandLabel = 'inbrief';
+  const brandW = ctx.measureText(brandLabel).width;
+  ctx.fillText(brandLabel, rightEdge - brandW, footerY + 56);
+
+  ctx.fillStyle = palette.ink;
+  ctx.font = '600 19px system-ui, -apple-system, sans-serif';
+  const summaryLabel = 'Short news briefing';
+  const summaryW = ctx.measureText(summaryLabel).width;
+  ctx.fillText(summaryLabel, rightEdge - summaryW, footerY + 88);
+
+  if (dateText) {
+    ctx.fillStyle = palette.muted;
+    ctx.font = '400 17px system-ui, -apple-system, sans-serif';
+    const dateW = ctx.measureText(dateText).width;
+    ctx.fillText(dateText, rightEdge - dateW, footerY + 118);
+  }
 
   ctx.restore();
 
@@ -386,10 +523,14 @@ export async function triggerArticleShare(
   const shareUrl = buildArticleShareUrl(article);
   const sourceLink = getSafeExternalUrl(article.source_url) || shareUrl;
 
-  const [assets, articleImageFile] = await Promise.all([
-    generateArticleShareImage(article, theme),
-    fetchArticleImageAsFile(article.image_url, article.id),
-  ]);
+  const media = await loadArticleMedia(article.image_url, article.id);
+  const assets = await generateArticleShareImage(
+    article,
+    theme,
+    media.image,
+    shareUrl
+  );
+  const articleImageFile = media.file;
 
   const shareText = `${article.title}\n\n${article.body}\n\n${shareUrl}`;
 

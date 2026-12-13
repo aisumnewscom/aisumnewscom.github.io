@@ -86,11 +86,11 @@ export default function ShareModal({
 
         <div className="p-5">
           {/* Generated PNG preview */}
-          <div className="mx-auto max-h-[50vh] w-full max-w-[300px] overflow-hidden rounded-xl border border-[#E6E1D6] bg-white dark:border-[#2B2925] dark:bg-[#111110]">
+          <div className="flex justify-center">
             <img
               src={assets.dataUrl}
               alt={`Generated summary card for ${article.title}`}
-              className="h-auto w-full object-contain"
+              className="max-h-[52vh] w-auto max-w-full rounded-xl border border-[#E6E1D6] bg-white object-contain dark:border-[#2B2925] dark:bg-[#111110]"
             />
           </div>
 
