@@ -1,10 +1,11 @@
 'use client';
 
-import React, {useEffect, useRef, useSyncExternalStore} from 'react';
+import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {ExternalLink, Globe} from 'lucide-react';
 
 declare global {
   interface Window {
-    adsbygoogle?: Array<Record<string, unknown>>;
+    adsbygoogle?: Array<Record<string, unknown>> & {loaded?: boolean};
   }
 }
 
@@ -16,7 +17,27 @@ interface AdSenseUnitProps {
   ariaLabel?: string;
 }
 
+interface FallbackAdTarget {
+  domain: string;
+  href: string;
+  tagline: string;
+}
+
+const FALLBACK_ADS: FallbackAdTarget[] = [
+  {
+    domain: 'www.alayaran.com',
+    href: 'https://www.alayaran.com',
+    tagline: 'Explore language tools, open resources, and projects on Alayaran.',
+  },
+  {
+    domain: 'buntha.com',
+    href: 'https://buntha.com',
+    tagline: 'Discover featured projects, stories, and updates on Buntha.',
+  },
+];
+
 const emptySubscribe = () => () => {};
+const AD_LOAD_TIMEOUT_MS = 2500;
 
 export default function AdSenseUnit({
   adClient = 'ca-pub-0175657744917151',
@@ -28,48 +49,135 @@ export default function AdSenseUnit({
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const insRef = useRef<HTMLModElement>(null);
   const pushedRef = useRef(false);
+  const [slotState, setSlotState] = useState<{
+    status: 'pending' | 'filled' | 'fallback';
+    fallbackIndex: number;
+  }>({status: 'pending', fallbackIndex: 0});
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || slotState.status !== 'pending') return;
     const el = insRef.current;
     if (!el) return;
 
-    const pushAdIfVisible = () => {
-      if (pushedRef.current) return false;
-      if (el.dataset.adsbygoogleStatus) {
-        pushedRef.current = true;
+    let timeoutId: number | null = null;
+    let mutationObserver: MutationObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let adsScriptEl: HTMLScriptElement | null = null;
+
+    const triggerFallback = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      mutationObserver?.disconnect();
+      resizeObserver?.disconnect();
+      const randomIndex = Math.random() < 0.5 ? 0 : 1;
+      setSlotState({status: 'fallback', fallbackIndex: randomIndex});
+    };
+
+    const inspectSlotStatus = () => {
+      const status = el.getAttribute('data-ad-status');
+      if (status === 'unfilled') {
+        triggerFallback();
         return true;
       }
+      if (status === 'filled') {
+        if (timeoutId !== null) {
+          window.clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        setSlotState((prev) => ({...prev, status: 'filled'}));
+        return true;
+      }
+      return false;
+    };
+
+    const handleScriptError = () => {
+      triggerFallback();
+    };
+
+    const startTimeoutCheck = () => {
+      if (timeoutId !== null) return;
+      timeoutId = window.setTimeout(() => {
+        const status = el.getAttribute('data-ad-status');
+        const iframe = el.querySelector('iframe');
+        const hasRenderedFrame = Boolean(iframe && iframe.offsetHeight > 0);
+        if (status === 'filled' || hasRenderedFrame) {
+          setSlotState((prev) => ({...prev, status: 'filled'}));
+        } else {
+          triggerFallback();
+        }
+      }, AD_LOAD_TIMEOUT_MS);
+    };
+
+    const pushAdIfVisible = () => {
       if (el.offsetWidth <= 0) return false;
 
-      pushedRef.current = true;
-      try {
-        (window.adsbygoogle = window.adsbygoogle || []).push({});
-      } catch {
-        // Ignore adblocker or duplicate slot initialization errors
+      if (inspectSlotStatus()) return true;
+
+      if (!pushedRef.current) {
+        if (el.dataset.adsbygoogleStatus) {
+          pushedRef.current = true;
+        } else {
+          pushedRef.current = true;
+          try {
+            (window.adsbygoogle = window.adsbygoogle || []).push({});
+          } catch {
+            window.setTimeout(triggerFallback, 0);
+            return true;
+          }
+        }
       }
+
+      startTimeoutCheck();
       return true;
     };
 
-    if (pushAdIfVisible()) return;
-
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (pushAdIfVisible()) {
-        observer.disconnect();
-      }
+    mutationObserver = new MutationObserver(() => {
+      inspectSlotStatus();
     });
-    observer.observe(el);
+    mutationObserver.observe(el, {
+      attributes: true,
+      attributeFilter: ['data-ad-status', 'data-adsbygoogle-status'],
+      childList: true,
+    });
 
-    return () => observer.disconnect();
-  }, [mounted, adClient, adSlot]);
+    adsScriptEl = document.querySelector<HTMLScriptElement>(
+      'script[src*="pagead2.googlesyndication.com"]'
+    );
+    if (adsScriptEl) {
+      adsScriptEl.addEventListener('error', handleScriptError);
+    }
+
+    if (!pushAdIfVisible() && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (pushAdIfVisible()) {
+          resizeObserver?.disconnect();
+        }
+      });
+      resizeObserver.observe(el);
+    }
+
+    return () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      mutationObserver?.disconnect();
+      resizeObserver?.disconnect();
+      if (adsScriptEl) {
+        adsScriptEl.removeEventListener('error', handleScriptError);
+      }
+    };
+  }, [mounted, slotState.status, adClient, adSlot]);
+
+  const fallback = FALLBACK_ADS[slotState.fallbackIndex] ?? FALLBACK_ADS[0];
 
   return (
     <aside
       aria-label={ariaLabel}
       className={`min-h-[600px] w-full overflow-hidden ${className}`}
     >
-      {mounted && (
+      {mounted && slotState.status !== 'fallback' && (
         <ins
           ref={insRef}
           className="adsbygoogle block min-h-[600px] w-full"
@@ -79,6 +187,43 @@ export default function AdSenseUnit({
           data-ad-format={adFormat}
           data-full-width-responsive="true"
         />
+      )}
+
+      {mounted && slotState.status === 'fallback' && (
+        <a
+          href={fallback.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group flex min-h-[600px] w-full flex-col justify-between rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors duration-200 hover:border-[#B43B1B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:hover:border-[#E05A36]"
+        >
+          <div>
+            <div className="flex items-center justify-between border-b border-[#ECE7DD] pb-3 dark:border-[#2B2925]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#857E73] dark:text-[#8E887E]">
+                Sponsored
+              </span>
+              <Globe
+                className="h-4 w-4 text-[#B43B1B] dark:text-[#E05A36]"
+                aria-hidden="true"
+              />
+            </div>
+
+            <div className="mt-12 border-t-2 border-[#B43B1B] pt-5 dark:border-[#E05A36]">
+              <p className="font-serif text-xl font-semibold tracking-tight text-[#181613] break-words transition-colors group-hover:text-[#B43B1B] dark:text-[#F3F0EA] dark:group-hover:text-[#E05A36]">
+                {fallback.domain}
+              </p>
+              <p className="mt-3 text-xs leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
+                {fallback.tagline}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-8 border-t border-[#ECE7DD] pt-4 dark:border-[#2B2925]">
+            <span className="inline-flex w-full items-center justify-between rounded-lg bg-[#181613] px-3.5 py-2.5 text-xs font-medium text-[#F8F6F1] transition-colors group-hover:bg-[#B43B1B] dark:bg-[#F3F0EA] dark:text-[#111110] dark:group-hover:bg-[#E05A36] dark:group-hover:text-white">
+              <span>Visit Site</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </span>
+          </div>
+        </a>
       )}
     </aside>
   );
