@@ -49,6 +49,14 @@ const themeInitScript = `
   })();
 `;
 
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: 'inbrief',
+  description:
+    'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
+};
+
 export default function RootLayout({children}: {children: React.ReactNode}) {
   return (
     <html
@@ -58,6 +66,10 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
     >
       <head>
         <script dangerouslySetInnerHTML={{__html: themeInitScript}} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{__html: JSON.stringify(structuredData)}}
+        />
       </head>
       <body
         className="min-h-screen bg-[#F8F6F1] text-[#181613] antialiased transition-colors duration-200 dark:bg-[#111110] dark:text-[#F3F0EA]"

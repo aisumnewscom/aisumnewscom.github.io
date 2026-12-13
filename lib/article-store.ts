@@ -67,6 +67,13 @@ function emit() {
   }
 }
 
+function getArticleTimestamp(article: InbriefArticle): number {
+  const raw = article.published_at || article.created_at;
+  if (!raw) return 0;
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 function sortAndDedupeArticles(
   existing: InbriefArticle[],
   incoming: InbriefArticle[]
@@ -79,8 +86,8 @@ function sortAndDedupeArticles(
     byId.set(item.id, item);
   }
   return Array.from(byId.values()).sort((a, b) => {
-    const tA = a.published_at ? Date.parse(a.published_at) : 0;
-    const tB = b.published_at ? Date.parse(b.published_at) : 0;
+    const tA = getArticleTimestamp(a);
+    const tB = getArticleTimestamp(b);
     if (tA !== tB) return tB - tA;
     return b.id - a.id;
   });

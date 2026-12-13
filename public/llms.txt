@@ -1,0 +1,50 @@
+# inbrief
+
+> Concise, verified short news summaries organized daily, weekly, monthly, and yearly across national, markets, law, health, climate, education, culture, and mobility desks.
+
+## Sitemaps
+- [Main Sitemap Index](/sitemap.xml)
+- [Main Pages Sitemap](/sitemap/main.xml)
+
+## Categories
+- [National / India](/category/national-india/) (24 stories) — [Category Sitemap](/sitemap/national-india.xml)
+- [Markets & Finance](/category/markets-and-finance/) (47 stories) — [Category Sitemap](/sitemap/markets-and-finance.xml)
+- [Crime & Law](/category/crime-and-law/) (88 stories) — [Category Sitemap](/sitemap/crime-and-law.xml)
+- [Health & Wellness](/category/health-and-wellness/) (26 stories) — [Category Sitemap](/sitemap/health-and-wellness.xml)
+- [Climate & Environment](/category/climate-and-environment/) (18 stories) — [Category Sitemap](/sitemap/climate-and-environment.xml)
+- [Education & Careers](/category/education-and-careers/) (36 stories) — [Category Sitemap](/sitemap/education-and-careers.xml)
+- [Arts & Culture](/category/arts-and-culture/) (105 stories) — [Category Sitemap](/sitemap/arts-and-culture.xml)
+- [Auto & Mobility](/category/auto-and-mobility/) (98 stories) — [Category Sitemap](/sitemap/auto-and-mobility.xml)
+- [Entertainment](/category/entertainment/) (15 stories) — [Category Sitemap](/sitemap/entertainment.xml)
+- [Top Stories / Headlines](/category/top-stories-headlines/) (28 stories) — [Category Sitemap](/sitemap/top-stories-headlines.xml)
+- [Sports](/category/sports/) (8 stories) — [Category Sitemap](/sitemap/sports.xml)
+- [Travel & Tourism](/category/travel-and-tourism/) (16 stories) — [Category Sitemap](/sitemap/travel-and-tourism.xml)
+- [World / International](/category/world-international/) (15 stories) — [Category Sitemap](/sitemap/world-international.xml)
+- [Artificial Intelligence (AI)](/category/artificial-intelligence-ai/) (7 stories) — [Category Sitemap](/sitemap/artificial-intelligence-ai.xml)
+- [Defense & Security](/category/defense-and-security/) (36 stories) — [Category Sitemap](/sitemap/defense-and-security.xml)
+- [Politics](/category/politics/) (22 stories) — [Category Sitemap](/sitemap/politics.xml)
+- [Economy](/category/economy/) (4 stories) — [Category Sitemap](/sitemap/economy.xml)
+- [Science & Space](/category/science-and-space/) (20 stories) — [Category Sitemap](/sitemap/science-and-space.xml)
+- [Food & Dining](/category/food-and-dining/) (3 stories) — [Category Sitemap](/sitemap/food-and-dining.xml)
+- [Startups & Entrepreneurship](/category/startups-and-entrepreneurship/) (9 stories) — [Category Sitemap](/sitemap/startups-and-entrepreneurship.xml)
+- [Business](/category/business/) (1 stories) — [Category Sitemap](/sitemap/business.xml)
+- [Weather](/category/weather/) (2 stories) — [Category Sitemap](/sitemap/weather.xml)
+- [Real Estate](/category/real-estate/) (1 stories) — [Category Sitemap](/sitemap/real-estate.xml)
+- [Breaking News](/category/breaking-news/) (1 stories) — [Category Sitemap](/sitemap/breaking-news.xml)
+
+## Latest Stories
+- [Liberty Granted By Supreme Court To Reapproach NCLAT Cannot Extend IBC Appeal Limitation Period](/story/535/liberty-granted-by-supreme-court-to-reapproach-nclat-cannot-extend-ibc-appeal/) (Crime & Law)
+- [Shraddha Kapoor's Eetha Trainer Denies Creative Liberties](/story/536/shraddha-kapoor-s-eetha-trainer-denies-creative-liberties/) (Entertainment)
+- [Hong Kong Cannons Crowned Inaugural MLP Asia Champions](/story/537/hong-kong-cannons-crowned-inaugural-mlp-asia-champions/) (Top Stories / Headlines)
+- [Knam Foods to focus on offering pesticide-free basmati rice in the global market](/story/486/knam-foods-to-focus-on-offering-pesticide-free-basmati-rice-in-the-global-market/) (Markets & Finance)
+- [Venu Srinivasan Exits Sir Ratan Tata Trust After Tenure Ends](/story/538/venu-srinivasan-exits-sir-ratan-tata-trust-after-tenure-ends/) (Top Stories / Headlines)
+- [Nishan Agarwal-Shubham Daga Clinch Beginners Men's Doubles Gold](/story/539/nishan-agarwal-shubham-daga-clinch-beginners-men-s-doubles-gold/) (Sports)
+- [Maruti Suzuki flags potential production disruption after supplier fire](/story/487/maruti-suzuki-flags-potential-production-disruption-after-supplier-fire/) (Auto & Mobility)
+- [Bengal Revises College Admission Quotas, Introduces New Teacher Transfer Rules](/story/540/bengal-revises-college-admission-quotas-introduces-new-teacher-transfer-rules/) (Education & Careers)
+- [World's Oldest Woman Ethel Caterham Dies At 117](/story/541/world-s-oldest-woman-ethel-caterham-dies-at-117/) (Travel & Tourism)
+- [Diljit Dosanjh Chandigarh Concert: Singer Breaks Silence On NOC Controversy](/story/542/diljit-dosanjh-chandigarh-concert-singer-breaks-silence-on-noc-controversy/) (World / International)
+- [Canada and India strengthen diplomatic and economic ties during Modi's visit](/story/358/canada-and-india-strengthen-diplomatic-and-economic-ties-during-modi-s-visit/) (Arts & Culture)
+- [Judge blocks U.S. President Trump's DC golf course redo, in latest setback for his Washington revamp](/story/217/judge-blocks-u-s-president-trump-s-dc-golf-course-redo-in-latest-setback-for/) (Crime & Law)
+- [Crude Oil Prices Fall To Lowest Level Since August On Demand Concerns](/story/543/crude-oil-prices-fall-to-lowest-level-since-august-on-demand-concerns/) (Auto & Mobility)
+- [Congress Demands Accountability on Ram Temple Donation Theft](/story/183/congress-demands-accountability-on-ram-temple-donation-theft/) (Auto & Mobility)
+- [Silicon carbide wafer making a starting point, more opportunities in value chain, says CUMI MD](/story/488/silicon-carbide-wafer-making-a-starting-point-more-opportunities-in-value-chain/) (Markets & Finance)

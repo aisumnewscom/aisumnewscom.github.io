@@ -35,6 +35,11 @@ import {
   GeneratedShareAssets,
   triggerArticleShare,
 } from '@/lib/share-card';
+import {
+  TIME_GROUPING_OPTIONS,
+  TimeGrouping,
+  groupArticlesByPeriod,
+} from '@/lib/article-grouping';
 
 interface NewsFeedProps {
   categorySlug?: string | null;
@@ -61,6 +66,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(
     categorySlug
   );
+  const [timeGrouping, setTimeGrouping] = useState<TimeGrouping>('daily');
   const [searchQuery, setSearchQuery] = useState('');
   const [sharingArticleId, setSharingArticleId] = useState<number | null>(null);
   const [shareModal, setShareModal] = useState<ShareModalState | null>(null);
@@ -218,6 +224,10 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
       return terms.every((term) => haystack.includes(term));
     });
   }, [categoryArticles, searchQuery]);
+
+  const groupedArticles = useMemo(() => {
+    return groupArticlesByPeriod(filteredArticles, timeGrouping);
+  }, [filteredArticles, timeGrouping]);
 
   // Counts per category for subtle index clarity
   const categoryCounts = useMemo(() => {
@@ -410,31 +420,58 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
             </nav>
           </section>
 
-          {/* Instant Result Count Bar */}
+          {/* Instant Result Count & Chronological Grouping Controls */}
           {!loadingInitial && !error && (
-            <div className="mt-5 flex items-center justify-between text-xs text-[#5C574F] dark:text-[#A59F95]">
-              <p className="tabular-nums">
-                {searchQuery.trim()
-                  ? `${filteredArticles.length} ${
-                      filteredArticles.length === 1 ? 'result' : 'results'
-                    } for "${searchQuery.trim()}"`
-                  : `Showing ${filteredArticles.length} ${
-                      filteredArticles.length === 1 ? 'summary' : 'summaries'
-                    }`}
-              </p>
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[#5C574F] dark:text-[#A59F95]">
+                <p className="tabular-nums">
+                  {searchQuery.trim()
+                    ? `${filteredArticles.length} ${
+                        filteredArticles.length === 1 ? 'result' : 'results'
+                      } for "${searchQuery.trim()}"`
+                    : `Showing ${filteredArticles.length} ${
+                        filteredArticles.length === 1 ? 'summary' : 'summaries'
+                      } · Latest first`}
+                </p>
 
-              {selectedCategorySlug && (
-                <Link
-                  href="/"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    handleSelectCategory(null);
-                  }}
-                  className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
-                >
-                  View all categories
-                </Link>
-              )}
+                {selectedCategorySlug && (
+                  <Link
+                    href="/"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleSelectCategory(null);
+                    }}
+                    className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
+                  >
+                    View all categories
+                  </Link>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Organize stories by time period"
+                className="inline-flex w-fit items-center gap-1 rounded-lg border border-[#E6E1D6] bg-[#EFECE4] p-1 dark:border-[#2B2925] dark:bg-[#1E1C19]"
+              >
+                {TIME_GROUPING_OPTIONS.map((option) => {
+                  const isSelected = timeGrouping === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setTimeGrouping(option.value)}
+                      aria-pressed={isSelected}
+                      className={`inline-flex min-h-[34px] items-center rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#B43B1B] ${
+                        isSelected
+                          ? 'bg-white text-[#181613] shadow-xs dark:bg-[#111110] dark:text-[#F3F0EA]'
+                          : 'text-[#5C574F] hover:text-[#181613] dark:text-[#A59F95] dark:hover:text-[#F3F0EA]'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -534,25 +571,54 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
               </div>
             )}
 
-          {/* Editorial Grid of InBrief Article Cards */}
-          {filteredArticles.length > 0 && (
+          {/* Chronologically Grouped Editorial Feed (Latest First) */}
+          {groupedArticles.length > 0 && (
             <>
               <motion.div
-                key={selectedCategorySlug ?? 'all'}
+                key={`${selectedCategorySlug ?? 'all'}-${timeGrouping}`}
                 initial={{opacity: 0.94, y: 4}}
                 animate={{opacity: 1, y: 0}}
                 transition={{duration: 0.14, ease: [0.16, 1, 0.3, 1]}}
-                className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                className="mt-6 space-y-10"
               >
-                {filteredArticles.map((article) => (
-                  <ArticleCard
-                    key={article.id}
-                    article={article}
-                    activeCategorySlug={selectedCategorySlug}
-                    onSelectCategory={handleSelectCategory}
-                    onShare={handleShare}
-                    isSharing={sharingArticleId === article.id}
-                  />
+                {groupedArticles.map((group) => (
+                  <section
+                    key={group.key}
+                    aria-labelledby={`group-heading-${group.key}`}
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-[#E6E1D6] pb-2.5 dark:border-[#2B2925]">
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <h2
+                          id={`group-heading-${group.key}`}
+                          className="font-serif text-xl font-semibold tracking-tight text-[#181613] dark:text-[#F3F0EA]"
+                        >
+                          {group.label}
+                        </h2>
+                        {group.sublabel && (
+                          <span className="text-xs font-medium text-[#5C574F] tabular-nums dark:text-[#A59F95]">
+                            {group.sublabel}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-medium text-[#5C574F] tabular-nums dark:text-[#A59F95]">
+                        {group.articles.length}{' '}
+                        {group.articles.length === 1 ? 'story' : 'stories'}
+                      </span>
+                    </div>
+
+                    <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                      {group.articles.map((article) => (
+                        <ArticleCard
+                          key={article.id}
+                          article={article}
+                          activeCategorySlug={selectedCategorySlug}
+                          onSelectCategory={handleSelectCategory}
+                          onShare={handleShare}
+                          isSharing={sharingArticleId === article.id}
+                        />
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </motion.div>
 

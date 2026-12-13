@@ -1,0 +1,5 @@
+# ads.txt for inbrief
+# Authorized Digital Sellers specification (IAB Tech Lab)
+# Add authorized seller records using the format:
+# <ad_system_domain>, <publisher_account_id>, <DIRECT|RESELLER>, <certification_authority_id>
+google.com, pub-0175657744917151, DIRECT, f08c47fec0942fa0
