@@ -1,0 +1,6 @@
+{
+  "name": "inbrief",
+  "description": "Concise, curated short news summaries with clean editorial typography, category editions, instant search, and dark mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,649 @@
+'use client';
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import Link from 'next/link';
+import {useRouter} from 'next/navigation';
+import {MotionConfig, motion} from 'motion/react';
+import {AlertCircle, Loader2, RefreshCw, Search, X} from 'lucide-react';
+import Header from './Header';
+import ArticleCard from './ArticleCard';
+import ShareModal from './ShareModal';
+import {useTheme} from './ThemeProvider';
+import {InbriefArticle, formatPublisherName} from '@/lib/supabase';
+import {
+  ensureInitialArticles,
+  fetchNextArticlesBatch,
+  getArticleStoreServerSnapshot,
+  getArticleStoreSnapshot,
+  subscribeArticleStore,
+} from '@/lib/article-store';
+import {
+  DEFAULT_CATEGORIES,
+  buildStoryHref,
+  deslugifyFallback,
+  findCategoryBySlug,
+  slugifyCategory,
+} from '@/lib/categories';
+import {
+  GeneratedShareAssets,
+  triggerArticleShare,
+} from '@/lib/share-card';
+
+interface NewsFeedProps {
+  categorySlug?: string | null;
+}
+
+interface ShareModalState {
+  article: InbriefArticle;
+  shareUrl: string;
+  assets: GeneratedShareAssets;
+}
+
+export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
+  const router = useRouter();
+  const {theme} = useTheme();
+  const store = useSyncExternalStore(
+    subscribeArticleStore,
+    getArticleStoreSnapshot,
+    getArticleStoreServerSnapshot
+  );
+
+  const {articles, loadingInitial, loadingMore, error, hasMoreGlobal, categoryProgress} =
+    store;
+
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(
+    categorySlug
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sharingArticleId, setSharingArticleId] = useState<number | null>(null);
+  const [shareModal, setShareModal] = useState<ShareModalState | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectCategory = useCallback((nextSlug: string | null) => {
+    setSelectedCategorySlug(nextSlug);
+
+    if (typeof window !== 'undefined') {
+      const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+      const nextPath = nextSlug
+        ? `${basePath}/category/${encodeURIComponent(nextSlug)}`
+        : `${basePath}/`;
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({categorySlug: nextSlug}, '', nextPath);
+      }
+    }
+  }, []);
+
+  // Keep selected category synced with browser Back/Forward navigation
+  useEffect(() => {
+    const onPopState = () => {
+      const match = window.location.pathname.match(/\/category\/([^/]+)\/?$/);
+      setSelectedCategorySlug(match && match[1] ? decodeURIComponent(match[1]) : null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Load initial 10 articles (or serve instantly from localStorage & refresh in background)
+  useEffect(() => {
+    ensureInitialArticles().then(() => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const articleIdParam = params.get('article');
+      if (articleIdParam) {
+        const targetId = Number(articleIdParam);
+        const current = getArticleStoreSnapshot().articles;
+        const match = current.find((a) => a.id === targetId);
+        if (match) {
+          router.replace(buildStoryHref(match.id, match.title));
+        } else {
+          router.replace(`/story?id=${encodeURIComponent(articleIdParam)}`);
+        }
+      }
+    });
+  }, [router]);
+
+  // Keyboard shortcut "/" to focus search
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+
+  // Derive full ordered list of categories from live articles + defaults
+  const categories = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+
+    for (const cat of DEFAULT_CATEGORIES) {
+      seen.add(cat);
+      ordered.push(cat);
+    }
+
+    for (const article of articles) {
+      const cat = article.category?.trim();
+      if (cat && !seen.has(cat)) {
+        seen.add(cat);
+        ordered.push(cat);
+      }
+    }
+
+    return ordered;
+  }, [articles]);
+
+  const activeCategoryName = useMemo(() => {
+    if (!selectedCategorySlug) return null;
+    return (
+      findCategoryBySlug(categories, selectedCategorySlug) ??
+      deslugifyFallback(selectedCategorySlug)
+    );
+  }, [categories, selectedCategorySlug]);
+
+  // Filter by selected category first, then instant search
+  const categoryArticles = useMemo(() => {
+    if (!selectedCategorySlug) return articles;
+    return articles.filter((article) => {
+      const cat = article.category?.trim() || 'General';
+      return slugifyCategory(cat) === selectedCategorySlug.toLowerCase();
+    });
+  }, [articles, selectedCategorySlug]);
+
+  // Ensure a selected category fetches its 10-article batch in background if local cache has < 10
+  useEffect(() => {
+    if (!activeCategoryName) return;
+    const progress = categoryProgress[activeCategoryName];
+    const hasMoreForCat = progress ? progress.hasMore : true;
+    if (hasMoreForCat && categoryArticles.length < 10) {
+      fetchNextArticlesBatch(activeCategoryName);
+    }
+  }, [activeCategoryName, categoryArticles.length, categoryProgress]);
+
+  const canLoadMore = useMemo(() => {
+    if (searchQuery.trim()) return false;
+    if (activeCategoryName) {
+      const progress = categoryProgress[activeCategoryName];
+      return progress ? progress.hasMore : true;
+    }
+    return hasMoreGlobal;
+  }, [searchQuery, activeCategoryName, categoryProgress, hasMoreGlobal]);
+
+  // Background fetch next 10 articles when scrolling to the bottom of the feed
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !canLoadMore || loadingInitial) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          fetchNextArticlesBatch(activeCategoryName);
+        }
+      },
+      {rootMargin: '240px'}
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canLoadMore, loadingInitial, activeCategoryName]);
+
+  const filteredArticles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return categoryArticles;
+    const terms = q.split(/\s+/).filter(Boolean);
+    return categoryArticles.filter((article) => {
+      const haystack = [
+        article.title,
+        article.body,
+        article.category ?? '',
+        formatPublisherName(article.publisher_name, article.source_url),
+        article.publisher_name ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [categoryArticles, searchQuery]);
+
+  // Counts per category for subtle index clarity
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const article of articles) {
+      const cat = article.category?.trim();
+      if (cat) {
+        counts[cat] = (counts[cat] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [articles]);
+
+  const handleShare = useCallback(
+    async (article: InbriefArticle) => {
+      setSharingArticleId(article.id);
+      try {
+        const outcome = await triggerArticleShare(article, theme);
+        if (outcome.method === 'fallback-modal') {
+          setShareModal((prev) => {
+            if (prev?.assets.dataUrl) {
+              URL.revokeObjectURL(prev.assets.dataUrl);
+            }
+            return {
+              article,
+              shareUrl: outcome.shareUrl,
+              assets: outcome.assets,
+            };
+          });
+        } else {
+          URL.revokeObjectURL(outcome.assets.dataUrl);
+        }
+      } finally {
+        setSharingArticleId(null);
+      }
+    },
+    [theme]
+  );
+
+  const closeShareModal = useCallback(() => {
+    setShareModal((prev) => {
+      if (prev?.assets.dataUrl) {
+        URL.revokeObjectURL(prev.assets.dataUrl);
+      }
+      return null;
+    });
+  }, []);
+
+  const todayFormatted = useMemo(() => {
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date());
+  }, []);
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex min-h-screen flex-col">
+        <Header
+          activeCategory={activeCategoryName}
+          onSelectCategory={handleSelectCategory}
+        />
+
+        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pt-8 pb-16 sm:px-6 lg:px-8">
+          {/* Editorial Masthead + Top Instant Search Bar */}
+          <section
+            aria-label="Edition header and search"
+            className="border-b border-[#E6E1D6] pb-6 dark:border-[#2B2925]"
+          >
+            <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-xs font-medium text-[#5C574F] dark:text-[#A59F95]">
+                  <span>{todayFormatted}</span>
+                  <span aria-hidden="true" className="mx-2">
+                    ·
+                  </span>
+                  <span>
+                    {activeCategoryName
+                      ? `${activeCategoryName} Edition`
+                      : 'All Editions'}
+                  </span>
+                </p>
+
+                <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#181613] [text-wrap:balance] sm:text-4xl dark:text-[#F3F0EA]">
+                  {activeCategoryName ?? "Today's Briefing"}
+                </h1>
+
+                <p className="mt-2 text-sm leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
+                  {activeCategoryName
+                    ? `Concise, verified summaries filed under ${activeCategoryName}.`
+                    : 'Short, curated news summaries across every desk—built for fast, focused reading.'}
+                </p>
+              </div>
+
+              {/* Instant Top Search Bar */}
+              <div className="w-full lg:max-w-md">
+                <label htmlFor="topic-search" className="sr-only">
+                  Search news topics, headlines, or sources
+                </label>
+                <div className="relative flex items-center">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#756F65] dark:text-[#8E887E]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    id="topic-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search topics, headlines, or sources..."
+                    className="h-11 w-full rounded-xl border border-[#DFD8CA] bg-white pr-20 pl-10 text-sm text-[#181613] placeholder-[#8A8378] transition-colors focus:border-[#B43B1B] focus:outline-none dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:placeholder-[#7A746B] dark:focus:border-[#E05A36]"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        searchInputRef.current?.focus();
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#5C574F] hover:bg-[#F2EFE8] hover:text-[#181613] dark:text-[#A59F95] dark:hover:bg-[#2B2925] dark:hover:text-[#F3F0EA]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Clear</span>
+                    </button>
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 hidden rounded border border-[#E6E1D6] px-1.5 py-0.5 text-[11px] font-medium text-[#8A8378] sm:inline-block dark:border-[#2B2925] dark:text-[#7A746B]"
+                    >
+                      /
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Responsive Category Navigation Bar (instant feed filter + URL sub-route sync) */}
+            <nav
+              aria-label="Category editions"
+              className="no-scrollbar mt-6 flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap"
+            >
+              <Link
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectCategory(null);
+                }}
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] ${
+                  !selectedCategorySlug
+                    ? 'border-[#181613] bg-[#181613] text-[#F8F6F1] dark:border-[#F3F0EA] dark:bg-[#F3F0EA] dark:text-[#111110]'
+                    : 'border-[#E6E1D6] bg-white text-[#5C574F] hover:border-[#CFC8B8] hover:text-[#181613] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:text-[#F3F0EA]'
+                }`}
+              >
+                <span>All</span>
+                {articles.length > 0 && (
+                  <span className="tabular-nums opacity-75">{articles.length}</span>
+                )}
+              </Link>
+
+              {categories.map((cat) => {
+                const slug = slugifyCategory(cat);
+                const isActive = selectedCategorySlug?.toLowerCase() === slug;
+                const count = categoryCounts[cat] ?? 0;
+
+                return (
+                  <Link
+                    key={cat}
+                    href={`/category/${slug}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleSelectCategory(slug);
+                    }}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] ${
+                      isActive
+                        ? 'border-[#B43B1B] bg-[#B43B1B] text-white dark:border-[#E05A36] dark:bg-[#E05A36] dark:text-[#111110]'
+                        : 'border-[#E6E1D6] bg-white text-[#5C574F] hover:border-[#CFC8B8] hover:text-[#181613] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:text-[#F3F0EA]'
+                    }`}
+                  >
+                    <span>{cat}</span>
+                    {count > 0 && (
+                      <span className="tabular-nums opacity-75">{count}</span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </section>
+
+          {/* Instant Result Count Bar */}
+          {!loadingInitial && !error && (
+            <div className="mt-5 flex items-center justify-between text-xs text-[#5C574F] dark:text-[#A59F95]">
+              <p className="tabular-nums">
+                {searchQuery.trim()
+                  ? `${filteredArticles.length} ${
+                      filteredArticles.length === 1 ? 'result' : 'results'
+                    } for "${searchQuery.trim()}"`
+                  : `Showing ${filteredArticles.length} ${
+                      filteredArticles.length === 1 ? 'summary' : 'summaries'
+                    }`}
+              </p>
+
+              {selectedCategorySlug && (
+                <Link
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleSelectCategory(null);
+                  }}
+                  className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
+                >
+                  View all categories
+                </Link>
+              )}
+            </div>
+          )}
+
+          {/* Error State */}
+          {error && articles.length === 0 && (
+            <div
+              role="alert"
+              className="mt-8 flex flex-col items-start justify-between gap-4 rounded-xl border border-[#E6CFCB] bg-white p-6 sm:flex-row sm:items-center dark:border-[#4A2B26] dark:bg-[#1A1917]"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#B43B1B] dark:text-[#E05A36]"
+                  aria-hidden="true"
+                />
+                <div>
+                  <h2 className="font-serif text-base font-semibold text-[#181613] dark:text-[#F3F0EA]">
+                    Could not load summaries
+                  </h2>
+                  <p className="mt-1 text-sm text-[#5C574F] dark:text-[#A59F95]">
+                    {error}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => ensureInitialArticles(true)}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] whitespace-nowrap transition-colors hover:bg-[#322E28] dark:bg-[#F3F0EA] dark:text-[#111110]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          {/* Loading Skeletons */}
+          {loadingInitial && articles.length === 0 && (
+            <div
+              aria-label="Loading news summaries"
+              className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+            >
+              {Array.from({length: 6}).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="flex flex-col overflow-hidden rounded-xl border border-[#E6E1D6] bg-white dark:border-[#2B2925] dark:bg-[#1A1917]"
+                >
+                  <div className="aspect-[16/10] w-full animate-pulse bg-[#EAE4D8] dark:bg-[#25221E]" />
+                  <div className="space-y-3 p-5">
+                    <div className="h-3 w-1/3 animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                    <div className="h-6 w-5/6 animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Empty State */}
+          {!loadingInitial &&
+            !loadingMore &&
+            !error &&
+            filteredArticles.length === 0 && (
+              <div className="mt-10 rounded-xl border border-[#E6E1D6] bg-white px-6 py-14 text-center dark:border-[#2B2925] dark:bg-[#1A1917]">
+                <h2 className="font-serif text-xl font-semibold text-[#181613] dark:text-[#F3F0EA]">
+                  No matching stories found
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-[#5C574F] dark:text-[#A59F95]">
+                  {searchQuery.trim()
+                    ? `No articles matched "${searchQuery.trim()}" in ${
+                        activeCategoryName ?? 'this feed'
+                      }.`
+                    : `There are currently no articles filed under ${
+                        activeCategoryName ?? 'this section'
+                      }.`}
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="inline-flex min-h-[40px] items-center rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] transition-colors hover:bg-[#322E28] dark:bg-[#F3F0EA] dark:text-[#111110]"
+                    >
+                      Clear Search
+                    </button>
+                  )}
+                  {selectedCategorySlug && (
+                    <Link
+                      href="/"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSelectCategory(null);
+                      }}
+                      className="inline-flex min-h-[40px] items-center rounded-lg border border-[#E6E1D6] bg-[#F8F6F1] px-4 py-2 text-xs font-medium text-[#181613] transition-colors hover:bg-[#ECE7DD] dark:border-[#2B2925] dark:bg-[#23211E] dark:text-[#F3F0EA]"
+                    >
+                      Browse All Categories
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {/* Editorial Grid of InBrief Article Cards */}
+          {filteredArticles.length > 0 && (
+            <>
+              <motion.div
+                key={selectedCategorySlug ?? 'all'}
+                initial={{opacity: 0.94, y: 4}}
+                animate={{opacity: 1, y: 0}}
+                transition={{duration: 0.14, ease: [0.16, 1, 0.3, 1]}}
+                className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+              >
+                {filteredArticles.map((article) => (
+                  <ArticleCard
+                    key={article.id}
+                    article={article}
+                    activeCategorySlug={selectedCategorySlug}
+                    onSelectCategory={handleSelectCategory}
+                    onShare={handleShare}
+                    isSharing={sharingArticleId === article.id}
+                  />
+                ))}
+              </motion.div>
+
+              {/* Background Pagination Sentinel / Subtle Load More */}
+              {canLoadMore && (
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="mt-10 flex items-center justify-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => fetchNextArticlesBatch(activeCategoryName)}
+                    disabled={loadingMore}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E6E1D6] bg-white px-4 text-xs font-medium text-[#5C574F] transition-colors hover:border-[#CFC8B8] hover:text-[#181613] disabled:opacity-60 dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:text-[#F3F0EA]"
+                  >
+                    {loadingMore && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>{loadingMore ? 'Loading more...' : 'Load more'}</span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+
+        {/* Quiet Editorial Footer */}
+        <footer className="border-t border-[#E6E1D6] bg-[#F3EFE6]/60 py-8 dark:border-[#2B2925] dark:bg-[#141312]">
+          <div className="mx-auto flex max-w-[1240px] flex-col items-start justify-between gap-4 px-4 text-xs text-[#5C574F] sm:flex-row sm:items-center sm:px-6 lg:px-8 dark:text-[#A59F95]">
+            <div className="flex items-center gap-3">
+              <span className="font-serif text-base font-bold text-[#181613] dark:text-[#F3F0EA]">
+                inbrief
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Short, verified news summaries with original source links.</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectCategory(null);
+                }}
+                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+              >
+                All Stories
+              </Link>
+              <Link
+                href="/category/national-india"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectCategory('national-india');
+                }}
+                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+              >
+                National
+              </Link>
+              <Link
+                href="/category/markets-and-finance"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectCategory('markets-and-finance');
+                }}
+                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+              >
+                Markets
+              </Link>
+              <Link
+                href="/category/health-and-wellness"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleSelectCategory('health-and-wellness');
+                }}
+                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+              >
+                Health
+              </Link>
+            </div>
+          </div>
+        </footer>
+
+        {/* Fallback Share Preview Modal (when native share sheet isn't available) */}
+        {shareModal && (
+          <ShareModal
+            article={shareModal.article}
+            shareUrl={shareModal.shareUrl}
+            assets={shareModal.assets}
+            onClose={closeShareModal}
+          />
+        )}
+      </div>
+    </MotionConfig>
+  );
+}

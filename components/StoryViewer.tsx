@@ -1,0 +1,673 @@
+'use client';
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import Link from 'next/link';
+import {useRouter, useSearchParams} from 'next/navigation';
+import {AnimatePresence, MotionConfig, motion} from 'motion/react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Loader2,
+  Newspaper,
+  RefreshCw,
+  Share2,
+} from 'lucide-react';
+import Header from './Header';
+import ShareModal from './ShareModal';
+import {useTheme} from './ThemeProvider';
+import {
+  InbriefArticle,
+  estimateReadSeconds,
+  formatPublishedDate,
+  formatPublisherName,
+  getSafeExternalUrl,
+} from '@/lib/supabase';
+import {
+  ensureArticlePresent,
+  ensureInitialArticles,
+  fetchNextArticlesBatch,
+  getArticleStoreServerSnapshot,
+  getArticleStoreSnapshot,
+  subscribeArticleStore,
+} from '@/lib/article-store';
+import {
+  DEFAULT_CATEGORIES,
+  buildStoryHref,
+  deslugifyFallback,
+  findCategoryBySlug,
+  slugifyCategory,
+} from '@/lib/categories';
+import {
+  GeneratedShareAssets,
+  triggerArticleShare,
+} from '@/lib/share-card';
+
+interface ShareModalState {
+  article: InbriefArticle;
+  shareUrl: string;
+  assets: GeneratedShareAssets;
+}
+
+interface StoryViewerProps {
+  initialArticleId?: number | null;
+}
+
+const DRAG_THRESHOLD_PX = 64;
+
+export default function StoryViewer({initialArticleId = null}: StoryViewerProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const {theme} = useTheme();
+
+  const store = useSyncExternalStore(
+    subscribeArticleStore,
+    getArticleStoreSnapshot,
+    getArticleStoreServerSnapshot
+  );
+
+  const {articles, loadingInitial, loadingMore, error, hasMoreGlobal, categoryProgress} =
+    store;
+
+  const queryIdParam = searchParams.get('id');
+  const categorySlugParam = searchParams.get('category');
+
+  const resolvedInitialId = useMemo(() => {
+    if (initialArticleId !== null && Number.isFinite(initialArticleId)) {
+      return initialArticleId;
+    }
+    const parsed = queryIdParam ? Number(queryIdParam) : NaN;
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [initialArticleId, queryIdParam]);
+
+  const [activeId, setActiveId] = useState<number | null>(resolvedInitialId);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<Record<number, boolean>>({});
+  const [sharing, setSharing] = useState(false);
+  const [shareModal, setShareModal] = useState<ShareModalState | null>(null);
+
+  const pointerStartRef = useRef<{pointerId: number; y: number; x: number} | null>(
+    null
+  );
+  const lastWheelNavRef = useRef<number>(0);
+
+  const buildBrowserStoryUrl = useCallback(
+    (article: InbriefArticle) => {
+      const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+      const relativeStory = buildStoryHref(
+        article.id,
+        article.title,
+        categorySlugParam
+      );
+      return `${basePath}${relativeStory}`;
+    },
+    [categorySlugParam]
+  );
+
+  // Hydrate initial 10 articles (or serve from localStorage) & ensure deep-linked ID exists
+  useEffect(() => {
+    ensureInitialArticles();
+    if (resolvedInitialId !== null) {
+      ensureArticlePresent(resolvedInitialId);
+    }
+  }, [resolvedInitialId]);
+
+  const deckArticles = useMemo(() => {
+    if (!categorySlugParam) return articles;
+    const filtered = articles.filter((a) => {
+      const cat = a.category?.trim() || 'General';
+      return slugifyCategory(cat) === categorySlugParam.toLowerCase();
+    });
+    return filtered.length > 0 ? filtered : articles;
+  }, [articles, categorySlugParam]);
+
+  const currentIndex = useMemo(() => {
+    if (deckArticles.length === 0) return -1;
+    if (activeId !== null) {
+      const idx = deckArticles.findIndex((a) => a.id === activeId);
+      if (idx !== -1) return idx;
+    }
+    return 0;
+  }, [deckArticles, activeId]);
+
+  const currentArticle =
+    currentIndex >= 0 ? deckArticles[currentIndex] : null;
+
+  // Keep browser URL synced to /story/<id>/<title-slug>
+  useEffect(() => {
+    if (!currentArticle || typeof window === 'undefined') return;
+    const canonicalUrl = buildBrowserStoryUrl(currentArticle);
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== canonicalUrl) {
+      window.history.replaceState(null, '', canonicalUrl);
+    }
+  }, [currentArticle, buildBrowserStoryUrl]);
+
+  const backHref = categorySlugParam
+    ? `/category/${encodeURIComponent(categorySlugParam)}`
+    : '/';
+
+  const activeCategoryName = useMemo(() => {
+    if (!categorySlugParam) {
+      return currentArticle?.category?.trim() || null;
+    }
+    const known = Array.from(
+      new Set([
+        ...DEFAULT_CATEGORIES,
+        ...articles
+          .map((a) => a.category?.trim())
+          .filter((c): c is string => Boolean(c)),
+      ])
+    );
+    return findCategoryBySlug(known, categorySlugParam) ?? deslugifyFallback(categorySlugParam);
+  }, [categorySlugParam, articles, currentArticle]);
+
+  const categoryFilterForBatch = categorySlugParam ? activeCategoryName : null;
+
+  const canFetchMore = useMemo(() => {
+    if (categoryFilterForBatch) {
+      const progress = categoryProgress[categoryFilterForBatch];
+      return progress ? progress.hasMore : true;
+    }
+    return hasMoreGlobal;
+  }, [categoryFilterForBatch, categoryProgress, hasMoreGlobal]);
+
+  // Background-fetch next 10 articles when reaching the end of currently loaded stories
+  useEffect(() => {
+    if (loadingInitial || loadingMore || !canFetchMore || deckArticles.length === 0) {
+      return;
+    }
+    if (currentIndex >= deckArticles.length - 1) {
+      fetchNextArticlesBatch(categoryFilterForBatch);
+    }
+  }, [
+    currentIndex,
+    deckArticles.length,
+    canFetchMore,
+    loadingInitial,
+    loadingMore,
+    categoryFilterForBatch,
+  ]);
+
+  const backLabel = categorySlugParam
+    ? activeCategoryName ?? 'Category'
+    : 'All Stories';
+
+  const navigateToIndex = useCallback(
+    (nextIndex: number) => {
+      if (nextIndex < 0 || nextIndex >= deckArticles.length) return;
+      const target = deckArticles[nextIndex];
+      setDirection(nextIndex >= currentIndex ? 1 : -1);
+      setActiveId(target.id);
+
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', buildBrowserStoryUrl(target));
+      }
+    },
+    [deckArticles, currentIndex, buildBrowserStoryUrl]
+  );
+
+  const goPrev = useCallback(() => {
+    if (currentIndex > 0) {
+      navigateToIndex(currentIndex - 1);
+    }
+  }, [currentIndex, navigateToIndex]);
+
+  const goNext = useCallback(() => {
+    if (currentIndex >= 0 && currentIndex < deckArticles.length - 1) {
+      navigateToIndex(currentIndex + 1);
+    }
+  }, [currentIndex, deckArticles.length, navigateToIndex]);
+
+  // Keyboard navigation (ArrowUp / ArrowDown / Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (shareModal) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+      } else if (e.key === 'Escape') {
+        router.push(backHref);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goNext, goPrev, router, backHref, shareModal]);
+
+  const hasPrev = currentIndex > 0;
+  const hasNext = currentIndex >= 0 && currentIndex < deckArticles.length - 1;
+
+  // Vertical click-and-drag (mouse & touch) on the story card
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button, input, textarea')) {
+      return;
+    }
+    pointerStartRef.current = {
+      pointerId: e.pointerId,
+      y: e.clientY,
+      x: e.clientX,
+    };
+    setIsDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!pointerStartRef.current || pointerStartRef.current.pointerId !== e.pointerId) {
+      return;
+    }
+    const rawDy = e.clientY - pointerStartRef.current.y;
+
+    if ((rawDy > 0 && !hasPrev) || (rawDy < 0 && !hasNext)) {
+      setDragOffsetY(rawDy * 0.25);
+    } else {
+      setDragOffsetY(Math.max(-160, Math.min(160, rawDy * 0.85)));
+    }
+  };
+
+  const finishPointerDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!pointerStartRef.current || pointerStartRef.current.pointerId !== e.pointerId) {
+      return;
+    }
+    const dy = e.clientY - pointerStartRef.current.y;
+    pointerStartRef.current = null;
+    setIsDragging(false);
+    setDragOffsetY(0);
+
+    if (dy <= -DRAG_THRESHOLD_PX && hasNext) {
+      goNext();
+    } else if (dy >= DRAG_THRESHOLD_PX && hasPrev) {
+      goPrev();
+    }
+  };
+
+  // Trackpad / wheel vertical snap navigation
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (shareModal || loadingInitial) return;
+    const now = Date.now();
+    if (now - lastWheelNavRef.current < 480) return;
+
+    if (e.deltaY > 38 && hasNext) {
+      lastWheelNavRef.current = now;
+      goNext();
+    } else if (e.deltaY < -38 && hasPrev) {
+      lastWheelNavRef.current = now;
+      goPrev();
+    }
+  };
+
+  const handleShare = useCallback(
+    async (article: InbriefArticle) => {
+      setSharing(true);
+      try {
+        const outcome = await triggerArticleShare(article, theme);
+        if (outcome.method === 'fallback-modal') {
+          setShareModal((prev) => {
+            if (prev?.assets.dataUrl) {
+              URL.revokeObjectURL(prev.assets.dataUrl);
+            }
+            return {
+              article,
+              shareUrl: outcome.shareUrl,
+              assets: outcome.assets,
+            };
+          });
+        } else {
+          URL.revokeObjectURL(outcome.assets.dataUrl);
+        }
+      } finally {
+        setSharing(false);
+      }
+    },
+    [theme]
+  );
+
+  const closeShareModal = useCallback(() => {
+    setShareModal((prev) => {
+      if (prev?.assets.dataUrl) {
+        URL.revokeObjectURL(prev.assets.dataUrl);
+      }
+      return null;
+    });
+  }, []);
+
+  const dragHint =
+    dragOffsetY <= -DRAG_THRESHOLD_PX && hasNext
+      ? 'Release for next story'
+      : dragOffsetY >= DRAG_THRESHOLD_PX && hasPrev
+        ? 'Release for previous story'
+        : null;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div
+        onWheel={handleWheel}
+        className="flex min-h-[100dvh] w-full flex-col bg-[#F8F6F1] text-[#181613] transition-colors duration-200 dark:bg-[#111110] dark:text-[#F3F0EA]"
+      >
+        {/* Desktop-only Header & Sub-bar (hidden on mobile and tablet for full-screen story view) */}
+        <div className="hidden lg:block">
+          <Header activeCategory={categorySlugParam ? activeCategoryName : null} />
+
+          <div className="shrink-0 border-b border-[#E6E1D6] bg-[#F8F6F1] dark:border-[#2B2925] dark:bg-[#111110]">
+            <div className="mx-auto flex h-11 max-w-[780px] items-center justify-between gap-4 px-6">
+              <Link
+                href={backHref}
+                className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-[#5C574F] transition-colors hover:text-[#181613] focus-visible:outline-2 focus-visible:outline-[#B43B1B] dark:text-[#A59F95] dark:hover:text-[#F3F0EA]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Back to {backLabel}</span>
+              </Link>
+
+              <div className="flex items-center gap-2 text-xs text-[#5C574F] dark:text-[#A59F95]">
+                <span>Drag or click up/down</span>
+                {deckArticles.length > 0 && currentIndex >= 0 && (
+                  <span className="px-1 font-medium text-[#181613] tabular-nums dark:text-[#F3F0EA]">
+                    {currentIndex + 1} / {deckArticles.length}
+                  </span>
+                )}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={goPrev}
+                    disabled={!hasPrev}
+                    aria-label="Previous story"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E1D6] bg-white text-[#181613] transition-colors hover:bg-[#EFEBE2] disabled:opacity-35 dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA]"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    disabled={!hasNext}
+                    aria-label="Next story"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E6E1D6] bg-white text-[#181613] transition-colors hover:bg-[#EFEBE2] disabled:opacity-35 dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA]"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Centered Single-Card Stage (cards only, no vertical bullet navigation in the center) */}
+        <main className="mx-auto flex w-full flex-1 items-stretch justify-center p-0 lg:max-w-[780px] lg:items-center lg:px-6 lg:py-6">
+          <div className="relative flex w-full min-w-0 flex-1 flex-col">
+            {/* Drag Release Cue */}
+            {dragHint && (
+              <div className="pointer-events-none absolute top-14 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-[#E6E1D6] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#181613] shadow-sm lg:top-3 dark:border-[#2B2925] dark:bg-[#1A1917]/95 dark:text-[#F3F0EA]">
+                {dragHint}
+              </div>
+            )}
+
+            {/* Loading State */}
+            {loadingInitial && articles.length === 0 && (
+              <div className="flex min-h-[100dvh] flex-col bg-white lg:min-h-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#E6E1D6] dark:bg-[#1A1917] dark:lg:border-[#2B2925]">
+                <div className="h-56 w-full animate-pulse bg-[#EAE4D8] sm:h-72 lg:h-60 dark:bg-[#25221E]" />
+                <div className="space-y-4 p-6">
+                  <div className="h-3 w-1/4 animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                  <div className="h-7 w-5/6 animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                  <div className="h-4 w-full animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                  <div className="h-4 w-4/5 animate-pulse rounded bg-[#EAE4D8] dark:bg-[#25221E]" />
+                </div>
+              </div>
+            )}
+
+            {/* Error State */}
+            {!loadingInitial && error && articles.length === 0 && (
+              <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-white px-6 py-16 text-center lg:min-h-0 lg:rounded-xl lg:border lg:border-[#E6E1D6] dark:bg-[#1A1917] dark:lg:border-[#2B2925]">
+                <AlertCircle
+                  className="h-8 w-8 text-[#B43B1B] dark:text-[#E05A36]"
+                  aria-hidden="true"
+                />
+                <h1 className="mt-3 font-serif text-xl font-semibold">
+                  Unable to load story
+                </h1>
+                <p className="mt-2 text-sm text-[#5C574F] dark:text-[#A59F95]">
+                  {error}
+                </p>
+                <div className="mt-5 flex items-center gap-3">
+                  <Link
+                    href={backHref}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E6E1D6] px-4 py-2 text-xs font-medium dark:border-[#2B2925]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Back</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => ensureInitialArticles(true)}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] dark:bg-[#F3F0EA] dark:text-[#111110]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Active Story Card */}
+            {currentArticle && (
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.article
+                  key={currentArticle.id}
+                  initial={{opacity: 0.72, y: direction * 24}}
+                  animate={{
+                    opacity: 1,
+                    y: dragOffsetY,
+                  }}
+                  exit={{opacity: 0.72, y: direction * -24}}
+                  transition={
+                    isDragging
+                      ? {duration: 0}
+                      : {duration: 0.18, ease: [0.16, 1, 0.3, 1]}
+                  }
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={finishPointerDrag}
+                  onPointerCancel={finishPointerDrag}
+                  className="flex min-h-[100dvh] cursor-grab touch-pan-x flex-col bg-white select-none active:cursor-grabbing lg:min-h-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#E6E1D6] dark:bg-[#1A1917] dark:lg:border-[#2B2925]"
+                >
+                  {/* Top Image + Mobile/Tablet Floating Controls + Middle-Right inbrief Stamp */}
+                  <div className="relative h-56 w-full shrink-0 bg-[#EDE8DD] sm:h-72 lg:h-64 dark:bg-[#23211E]">
+                    {currentArticle.image_url && !failedImageIds[currentArticle.id] ? (
+                      <img
+                        src={currentArticle.image_url}
+                        alt={currentArticle.title}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        onError={() =>
+                          setFailedImageIds((prev) => ({
+                            ...prev,
+                            [currentArticle.id]: true,
+                          }))
+                        }
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#EFECE4] to-[#E3DDD0] p-6 pt-16 lg:pt-6 dark:from-[#23211E] dark:to-[#171614]">
+                        <Newspaper
+                          className="h-6 w-6 text-[#B43B1B] dark:text-[#E05A36]"
+                          aria-hidden="true"
+                        />
+                        <p className="font-serif text-lg font-medium text-[#181613]/80 dark:text-[#F3F0EA]/80">
+                          {currentArticle.category || 'Top Story'}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Subtle top gradient scrim on mobile/tablet for overlaid controls */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/50 to-transparent lg:hidden"
+                    />
+
+                    {/* Mobile & Tablet Floating Back Button */}
+                    <Link
+                      href={backHref}
+                      aria-label={`Back to ${backLabel}`}
+                      className="absolute top-3 left-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs transition-colors hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-white lg:hidden"
+                    >
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+
+                    {/* Mobile & Tablet Floating Up/Down Story Navigation */}
+                    <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 lg:hidden">
+                      <button
+                        type="button"
+                        onClick={goPrev}
+                        disabled={!hasPrev}
+                        aria-label="Previous story"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs transition-colors hover:bg-black/65 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white"
+                      >
+                        <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={goNext}
+                        disabled={!hasNext}
+                        aria-label="Next story"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs transition-colors hover:bg-black/65 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white"
+                      >
+                        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Middle-Right Seam: inbrief logo & text */}
+                    <div
+                      aria-label="inbrief edition stamp"
+                      className="pointer-events-none absolute right-5 -bottom-3.5 z-10 inline-flex items-center gap-1.5 rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1 shadow-xs dark:border-[#2B2925] dark:bg-[#1A1917]"
+                    >
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#B43B1B] text-white dark:bg-[#E05A36]">
+                        <Newspaper className="h-2.5 w-2.5" aria-hidden="true" />
+                      </span>
+                      <span className="font-serif text-xs font-bold tracking-tight text-[#181613] dark:text-[#F3F0EA]">
+                        inbrief
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Story Title & Full Summary Body (no internal scrollable box) */}
+                  <div className="flex-1 px-5 pt-6 pb-5 sm:px-8 sm:pt-7 sm:pb-6">
+                    <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5C574F] dark:text-[#A59F95]">
+                      <Link
+                        href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
+                        className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
+                      >
+                        {currentArticle.category || 'General'}
+                      </Link>
+                      {formatPublishedDate(currentArticle.published_at) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <time
+                            dateTime={currentArticle.published_at ?? undefined}
+                            className="tabular-nums"
+                          >
+                            {formatPublishedDate(currentArticle.published_at)}
+                          </time>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {estimateReadSeconds(currentArticle.body)}
+                      </span>
+                    </div>
+
+                    <h1 className="font-serif text-xl font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:balance] sm:text-[22px] md:text-2xl dark:text-[#F3F0EA]">
+                      {currentArticle.title}
+                    </h1>
+
+                    <p className="mt-3.5 text-[15px] leading-[1.66] text-[#3F3B36] sm:text-[15.5px] dark:text-[#D1CBC0]">
+                      {currentArticle.body}
+                    </p>
+                  </div>
+
+                  {/* Bottom Card Footer: Original Source and Subtle Read / Share Controls */}
+                  <footer className="mt-auto border-t border-[#ECE7DD] bg-[#F8F6F1]/75 px-5 py-3 sm:px-8 dark:border-[#2B2925] dark:bg-[#141312]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-medium text-[#857E73] dark:text-[#8E887E]">
+                          Original source
+                        </p>
+                        <p
+                          title={
+                            currentArticle.publisher_name ??
+                            formatPublisherName(
+                              currentArticle.publisher_name,
+                              currentArticle.source_url
+                            )
+                          }
+                          className="truncate text-xs font-medium text-[#181613] dark:text-[#F3F0EA]"
+                        >
+                          {formatPublisherName(
+                            currentArticle.publisher_name,
+                            currentArticle.source_url
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {getSafeExternalUrl(currentArticle.source_url) && (
+                          <a
+                            href={getSafeExternalUrl(currentArticle.source_url)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E6E1D6] bg-transparent px-2.5 py-1 text-[11px] font-medium text-[#5C574F] whitespace-nowrap transition-colors hover:border-[#CFC8B8] hover:bg-[#F3EFE6] hover:text-[#181613] dark:border-[#2B2925] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E] dark:hover:text-[#F3F0EA]"
+                          >
+                            <span>Read</span>
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleShare(currentArticle)}
+                          disabled={sharing}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E6E1D6] bg-[#F4F0E8] px-2.5 py-1 text-[11px] font-medium text-[#181613] whitespace-nowrap transition-colors hover:border-[#CFC8B8] hover:bg-[#EAE4D8] disabled:opacity-60 dark:border-[#2B2925] dark:bg-[#23211E] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#2D2A26]"
+                        >
+                          {sharing ? (
+                            <Loader2
+                              className="h-3 w-3 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Share2 className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          <span>{sharing ? 'Preparing' : 'Share'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </footer>
+                </motion.article>
+              </AnimatePresence>
+            )}
+          </div>
+        </main>
+
+        {/* Share Preview Modal Fallback */}
+        {shareModal && (
+          <ShareModal
+            article={shareModal.article}
+            shareUrl={shareModal.shareUrl}
+            assets={shareModal.assets}
+            onClose={closeShareModal}
+          />
+        )}
+      </div>
+    </MotionConfig>
+  );
+}
