@@ -3,10 +3,12 @@ import {
   InbriefArticle,
   fetchArticleById,
   fetchArticlesPage,
+  fetchTodaysArticles,
 } from './supabase';
 
 const STORAGE_KEY = 'inbrief_articles_store_v1';
 const BACKGROUND_REFRESH_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const TODAY_RESYNC_COOLDOWN_MS = 15 * 1000; // 15 seconds for tab focus/visibility revisits
 
 interface CategoryProgress {
   offset: number;
@@ -59,6 +61,8 @@ let currentSnapshot: ArticleStoreSnapshot = {
 let storageHydrated = false;
 let inFlightInitial: Promise<void> | null = null;
 let inFlightMore: Promise<void> | null = null;
+const inFlightTodayByScope = new Map<string, Promise<void>>();
+const lastTodaySyncByScope = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -95,15 +99,18 @@ function sortAndDedupeArticles(
 
 function saveToLocalStorage(state: PersistedArticleState) {
   if (typeof window === 'undefined') return;
-  try {
-    // Keep up to 200 most recent articles in localStorage to respect storage quotas
-    const trimmed: PersistedArticleState = {
-      ...state,
-      articles: state.articles.slice(0, 200),
-    };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-  } catch {
-    // Ignore storage quota or private mode errors
+  const limits = [500, 300, 150, 50];
+  for (const limit of limits) {
+    try {
+      const trimmed: PersistedArticleState = {
+        ...state,
+        articles: state.articles.slice(0, limit),
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      return;
+    } catch {
+      // Try smaller cache size if storage quota is tight
+    }
   }
 }
 
@@ -233,6 +240,125 @@ export async function ensureInitialArticles(force = false): Promise<void> {
   })();
 
   return inFlightInitial;
+}
+
+function getLocalStartOfTodayIso(): string {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).toISOString();
+}
+
+export async function syncTodaysArticlesInBackground(
+  categoryName?: string | null,
+  options?: {force?: boolean}
+): Promise<void> {
+  hydrateFromLocalStorage();
+
+  const scopeKey = categoryName?.trim() || '__all__';
+  const existingPromise = inFlightTodayByScope.get(scopeKey);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const force = options?.force ?? false;
+  const lastSync = lastTodaySyncByScope.get(scopeKey) ?? 0;
+  if (!force && Date.now() - lastSync < TODAY_RESYNC_COOLDOWN_MS) {
+    if (persistedState.articles.length > 0 && currentSnapshot.loadingInitial) {
+      updateSnapshot({loadingInitial: false});
+    }
+    return;
+  }
+
+  const hasCached = persistedState.articles.length > 0;
+  if (!hasCached) {
+    updateSnapshot({loadingInitial: true, error: null});
+  } else if (currentSnapshot.loadingInitial) {
+    updateSnapshot({loadingInitial: false});
+  }
+
+  const task = (async () => {
+    try {
+      const todayStartIso = getLocalStartOfTodayIso();
+      const todaysArticles = await fetchTodaysArticles(todayStartIso, categoryName);
+      const afterToday = sortAndDedupeArticles(persistedState.articles, todaysArticles);
+
+      // Ensure at least one 10-article page exists if today just started and has < 10 articles
+      let fallbackBatch: InbriefArticle[] = [];
+      const scopeCountAfterToday = categoryName
+        ? afterToday.filter(
+            (a) =>
+              (a.category?.trim() || 'General').toLowerCase() ===
+              categoryName.toLowerCase()
+          ).length
+        : afterToday.length;
+
+      if (scopeCountAfterToday < ARTICLES_PAGE_SIZE) {
+        fallbackBatch = await fetchArticlesPage(0, ARTICLES_PAGE_SIZE, categoryName);
+      }
+
+      const merged = sortAndDedupeArticles(afterToday, fallbackBatch);
+
+      const nextCategoryProgress = {...persistedState.categoryProgress};
+      let nextGlobalOffset = persistedState.globalOffset;
+      let nextHasMoreGlobal = persistedState.hasMoreGlobal;
+
+      if (categoryName) {
+        const prevProgress = nextCategoryProgress[categoryName] ?? {
+          offset: 0,
+          hasMore: true,
+        };
+        const minLoadedForCat = Math.max(todaysArticles.length, fallbackBatch.length);
+        nextCategoryProgress[categoryName] = {
+          offset: Math.max(prevProgress.offset, minLoadedForCat),
+          hasMore:
+            fallbackBatch.length > 0
+              ? fallbackBatch.length === ARTICLES_PAGE_SIZE
+              : prevProgress.hasMore,
+        };
+      } else {
+        const minLoadedGlobal = Math.max(todaysArticles.length, fallbackBatch.length);
+        nextGlobalOffset = Math.max(persistedState.globalOffset, minLoadedGlobal);
+        if (fallbackBatch.length > 0 && persistedState.globalOffset <= ARTICLES_PAGE_SIZE) {
+          nextHasMoreGlobal = fallbackBatch.length === ARTICLES_PAGE_SIZE;
+        }
+      }
+
+      persistedState = {
+        ...persistedState,
+        articles: merged,
+        globalOffset: nextGlobalOffset,
+        hasMoreGlobal: nextHasMoreGlobal,
+        categoryProgress: nextCategoryProgress,
+        lastSyncedAt: Date.now(),
+      };
+      lastTodaySyncByScope.set(scopeKey, Date.now());
+      saveToLocalStorage(persistedState);
+
+      updateSnapshot({
+        articles: persistedState.articles,
+        loadingInitial: false,
+        error: null,
+        hasMoreGlobal: persistedState.hasMoreGlobal,
+        categoryProgress: persistedState.categoryProgress,
+      });
+    } catch (err) {
+      if (persistedState.articles.length === 0) {
+        updateSnapshot({
+          loadingInitial: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach the news feed right now.',
+        });
+      } else {
+        updateSnapshot({loadingInitial: false});
+      }
+    } finally {
+      inFlightTodayByScope.delete(scopeKey);
+    }
+  })();
+
+  inFlightTodayByScope.set(scopeKey, task);
+  return task;
 }
 
 export async function fetchNextArticlesBatch(

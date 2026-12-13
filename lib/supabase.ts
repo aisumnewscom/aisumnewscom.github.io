@@ -54,6 +54,52 @@ export async function fetchArticlesPage(
   return Array.isArray(data) ? data : [];
 }
 
+export async function fetchTodaysArticles(
+  sinceIso: string,
+  categoryName?: string | null
+): Promise<InbriefArticle[]> {
+  const BATCH_SIZE = 100;
+  const MAX_TODAY_ARTICLES = 1000;
+  const categoryFilter = categoryName
+    ? `&category=eq.${encodeURIComponent(categoryName)}`
+    : '';
+  const encodedSince = encodeURIComponent(sinceIso);
+  const dateFilter = `&or=(published_at.gte.${encodedSince},and(published_at.is.null,created_at.gte.${encodedSince}))`;
+
+  const collected: InbriefArticle[] = [];
+  let offset = 0;
+
+  while (offset < MAX_TODAY_ARTICLES) {
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${dateFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to load today's articles (${response.status})`);
+    }
+
+    const batch = (await response.json()) as InbriefArticle[];
+    if (!Array.isArray(batch) || batch.length === 0) {
+      break;
+    }
+
+    collected.push(...batch);
+    if (batch.length < BATCH_SIZE) {
+      break;
+    }
+    offset += batch.length;
+  }
+
+  return collected;
+}
+
 export async function fetchArticleById(id: number): Promise<InbriefArticle | null> {
   const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
 

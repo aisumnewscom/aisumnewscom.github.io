@@ -1,4 +1,5 @@
 import type {Metadata} from 'next';
+import Script from 'next/script';
 import {Fraunces, Plus_Jakarta_Sans} from 'next/font/google';
 import './globals.css';
 import {ThemeProvider} from '@/components/ThemeProvider';
@@ -80,6 +81,12 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
         suppressHydrationWarning
       >
         <ThemeProvider>{children}</ThemeProvider>
+        <Script
+          id="google-adsense"
+          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0175657744917151"
+          strategy="afterInteractive"
+          crossOrigin="anonymous"
+        />
       </body>
     </html>
   );

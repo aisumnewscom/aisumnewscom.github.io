@@ -23,6 +23,7 @@ import {
   getArticleStoreServerSnapshot,
   getArticleStoreSnapshot,
   subscribeArticleStore,
+  syncTodaysArticlesInBackground,
 } from '@/lib/article-store';
 import {
   DEFAULT_CATEGORIES,
@@ -51,9 +52,12 @@ interface ShareModalState {
   assets: GeneratedShareAssets;
 }
 
+const emptySubscribe = () => () => {};
+
 export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   const router = useRouter();
   const {theme} = useTheme();
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const store = useSyncExternalStore(
     subscribeArticleStore,
     getArticleStoreSnapshot,
@@ -97,21 +101,21 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Load initial 10 articles (or serve instantly from localStorage & refresh in background)
+  // Resolve deep-linked ?article= param once initial cache/articles are ready
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const articleIdParam = params.get('article');
+    if (!articleIdParam) return;
+
     ensureInitialArticles().then(() => {
-      if (typeof window === 'undefined') return;
-      const params = new URLSearchParams(window.location.search);
-      const articleIdParam = params.get('article');
-      if (articleIdParam) {
-        const targetId = Number(articleIdParam);
-        const current = getArticleStoreSnapshot().articles;
-        const match = current.find((a) => a.id === targetId);
-        if (match) {
-          router.replace(buildStoryHref(match.id, match.title));
-        } else {
-          router.replace(`/story?id=${encodeURIComponent(articleIdParam)}`);
-        }
+      const targetId = Number(articleIdParam);
+      const current = getArticleStoreSnapshot().articles;
+      const match = current.find((a) => a.id === targetId);
+      if (match) {
+        router.replace(buildStoryHref(match.id, match.title));
+      } else {
+        router.replace(`/story?id=${encodeURIComponent(articleIdParam)}`);
       }
     });
   }, [router]);
@@ -161,6 +165,31 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     );
   }, [categories, selectedCategorySlug]);
 
+  // Fetch all of today's articles in the background on visit or revisit (Home or Category)
+  useEffect(() => {
+    syncTodaysArticlesInBackground(activeCategoryName, {force: true});
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncTodaysArticlesInBackground(activeCategoryName);
+      }
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      syncTodaysArticlesInBackground(activeCategoryName, {force: event.persisted});
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [activeCategoryName]);
+
   // Filter by selected category first, then instant search
   const categoryArticles = useMemo(() => {
     if (!selectedCategorySlug) return articles;
@@ -169,16 +198,6 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
       return slugifyCategory(cat) === selectedCategorySlug.toLowerCase();
     });
   }, [articles, selectedCategorySlug]);
-
-  // Ensure a selected category fetches its 10-article batch in background if local cache has < 10
-  useEffect(() => {
-    if (!activeCategoryName) return;
-    const progress = categoryProgress[activeCategoryName];
-    const hasMoreForCat = progress ? progress.hasMore : true;
-    if (hasMoreForCat && categoryArticles.length < 10) {
-      fetchNextArticlesBatch(activeCategoryName);
-    }
-  }, [activeCategoryName, categoryArticles.length, categoryProgress]);
 
   const canLoadMore = useMemo(() => {
     if (searchQuery.trim()) return false;
@@ -277,13 +296,14 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   }, []);
 
   const todayFormatted = useMemo(() => {
+    if (!mounted) return '';
     return new Intl.DateTimeFormat('en-US', {
       weekday: 'long',
       month: 'long',
       day: 'numeric',
       year: 'numeric',
     }).format(new Date());
-  }, []);
+  }, [mounted]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -302,10 +322,14 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-2xl">
                 <p className="text-xs font-medium text-[#5C574F] dark:text-[#A59F95]">
-                  <span>{todayFormatted}</span>
-                  <span aria-hidden="true" className="mx-2">
-                    ·
-                  </span>
+                  {todayFormatted && (
+                    <>
+                      <span>{todayFormatted}</span>
+                      <span aria-hidden="true" className="mx-2">
+                        ·
+                      </span>
+                    </>
+                  )}
                   <span>
                     {activeCategoryName
                       ? `${activeCategoryName} Edition`
@@ -497,7 +521,9 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
               </div>
               <button
                 type="button"
-                onClick={() => ensureInitialArticles(true)}
+                onClick={() =>
+                  syncTodaysArticlesInBackground(activeCategoryName, {force: true})
+                }
                 className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] whitespace-nowrap transition-colors hover:bg-[#322E28] dark:bg-[#F3F0EA] dark:text-[#111110]"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

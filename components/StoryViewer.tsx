@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import Header from './Header';
 import ShareModal from './ShareModal';
+import AdSenseUnit from './AdSenseUnit';
 import {useTheme} from './ThemeProvider';
 import {
   InbriefArticle,
@@ -446,9 +447,14 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
           </div>
         </div>
 
-        {/* Centered Single-Card Stage (cards only, no vertical bullet navigation in the center) */}
-        <main className="mx-auto flex w-full flex-1 items-stretch justify-center p-0 lg:max-w-[780px] lg:items-center lg:px-6 lg:py-6">
-          <div className="relative flex w-full min-w-0 flex-1 flex-col">
+        {/* Centered Single-Card Stage with Desktop Side-by-Side Vertical Ad Rails */}
+        <main className="mx-auto flex w-full flex-1 items-stretch justify-center p-0 lg:max-w-[1280px] lg:items-center lg:gap-6 lg:px-6 lg:py-6 xl:max-w-[1360px] xl:gap-8">
+          {/* Desktop Left Vertical Ad Rail */}
+          <div className="hidden lg:flex lg:w-[150px] xl:w-[220px] shrink-0 items-center justify-center self-center">
+            <AdSenseUnit ariaLabel="Left sidebar advertisement" />
+          </div>
+
+          <div className="relative flex w-full min-w-0 flex-1 flex-col lg:max-w-[760px]">
             {/* Drag Release Cue */}
             {dragHint && (
               <div className="pointer-events-none absolute top-14 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-[#E6E1D6] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#181613] shadow-sm lg:top-3 dark:border-[#2B2925] dark:bg-[#1A1917]/95 dark:text-[#F3F0EA]">
@@ -758,6 +764,11 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                 </motion.article>
               </AnimatePresence>
             )}
+          </div>
+
+          {/* Desktop Right Vertical Ad Rail */}
+          <div className="hidden lg:flex lg:w-[150px] xl:w-[220px] shrink-0 items-center justify-center self-center">
+            <AdSenseUnit ariaLabel="Right sidebar advertisement" />
           </div>
         </main>
 
