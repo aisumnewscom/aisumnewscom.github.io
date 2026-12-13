@@ -3,6 +3,8 @@ import {Fraunces, Plus_Jakarta_Sans} from 'next/font/google';
 import './globals.css';
 import {ThemeProvider} from '@/components/ThemeProvider';
 
+import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+
 const fraunces = Fraunces({
   subsets: ['latin'],
   variable: '--font-fraunces',
@@ -18,10 +20,12 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(resolveSitemapBaseUrl()),
   title: 'inbrief — Concise News Summaries',
   description:
     'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
   openGraph: {
+    siteName: 'inbrief',
     title: 'inbrief — Concise News Summaries',
     description:
       'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',

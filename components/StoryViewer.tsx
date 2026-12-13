@@ -144,14 +144,56 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
   const currentArticle =
     currentIndex >= 0 ? deckArticles[currentIndex] : null;
 
-  // Keep browser URL synced to /story/<id>/<title-slug>
+  // Keep browser URL, document title, and OpenGraph / Twitter meta tags synced to the active story
   useEffect(() => {
     if (!currentArticle || typeof window === 'undefined') return;
-    const canonicalUrl = buildBrowserStoryUrl(currentArticle);
+    const canonicalPath = buildBrowserStoryUrl(currentArticle);
     const currentFull = `${window.location.pathname}${window.location.search}`;
-    if (currentFull !== canonicalUrl) {
-      window.history.replaceState(null, '', canonicalUrl);
+    if (currentFull !== canonicalPath) {
+      window.history.replaceState(null, '', canonicalPath);
     }
+
+    const articleTitle = currentArticle.title.trim();
+    const cleanedBody = (currentArticle.body || '').replace(/\s+/g, ' ').trim();
+    const metaDesc =
+      cleanedBody.length > 200
+        ? `${cleanedBody.slice(0, 197).trimEnd()}...`
+        : cleanedBody || 'Concise news summary on inbrief.';
+    const safeImg = getSafeExternalUrl(currentArticle.image_url);
+    const canonicalFullUrl = `${window.location.origin}${canonicalPath}`;
+
+    document.title = `${articleTitle} — inbrief`;
+
+    const upsertMeta = (
+      attr: 'name' | 'property',
+      key: string,
+      value: string | null
+    ) => {
+      const selector = `meta[${attr}="${key}"]`;
+      let el = document.head.querySelector<HTMLMetaElement>(selector);
+      if (!value) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', value);
+    };
+
+    upsertMeta('name', 'description', metaDesc);
+    upsertMeta('property', 'og:type', 'article');
+    upsertMeta('property', 'og:site_name', 'inbrief');
+    upsertMeta('property', 'og:title', articleTitle);
+    upsertMeta('property', 'og:description', metaDesc);
+    upsertMeta('property', 'og:url', canonicalFullUrl);
+    upsertMeta('property', 'og:image', safeImg);
+    upsertMeta('name', 'twitter:card', safeImg ? 'summary_large_image' : 'summary');
+    upsertMeta('name', 'twitter:title', articleTitle);
+    upsertMeta('name', 'twitter:description', metaDesc);
+    upsertMeta('name', 'twitter:image', safeImg);
   }, [currentArticle, buildBrowserStoryUrl]);
 
   const backHref = categorySlugParam

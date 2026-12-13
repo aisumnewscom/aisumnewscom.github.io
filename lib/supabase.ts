@@ -74,6 +74,32 @@ export async function fetchArticleById(id: number): Promise<InbriefArticle | nul
   return Array.isArray(data) && data.length > 0 ? data[0] : null;
 }
 
+export async function fetchArticleByIdForMetadata(
+  id: number
+): Promise<InbriefArticle | null> {
+  if (!Number.isFinite(id)) return null;
+  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
+
+  try {
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Accept: 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = (await response.json()) as InbriefArticle[];
+    return Array.isArray(data) && data.length > 0 ? data[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchArticles(limit = 300): Promise<InbriefArticle[]> {
   return fetchArticlesPage(0, limit);
 }
