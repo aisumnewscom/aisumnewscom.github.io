@@ -38,6 +38,9 @@ export const metadata: Metadata = {
     description:
       'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
   },
+  other: {
+    'google-adsense-account': 'ca-pub-0175657744917151',
+  },
 };
 
 const themeInitScript = `
