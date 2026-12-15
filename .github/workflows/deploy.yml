@@ -36,7 +36,7 @@ jobs:
           NEXT_PUBLIC_BASE_PATH: ""
           WEBSITE_URL: ${{ vars.WEBSITE_URL || vars.website_url || '' }}
           NEXT_PUBLIC_WEBSITE_URL: ${{ vars.WEBSITE_URL || vars.website_url || '' }}
-          SITE_URL: "https://${{ github.repository_owner }}.github.io${{ github.event.repository.name == format('{0}.github.io', github.repository_owner) && '' || format('/{0}', github.event.repository.name) }}"
+          SITE_URL: ${{ vars.SITE_URL || vars.site_url || 'https://www.aisumnews.com' }}
           NEXT_PUBLIC_SUPABASE_URL: "https://supabase.narzary.com"
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_tzRsj34yF1mgWhTzOKJLDD_c6vOL8xK"
         run: bun run build:gh-pages
