@@ -1,5 +1,7 @@
 import {
   buildSitemapIndexXml,
+  getCategorySitemapFilename,
+  getCategorySitemapPageCount,
   getSitemapCategoryBuckets,
   resolveSitemapBaseUrl,
   toIsoDate,
@@ -29,12 +31,25 @@ export async function GET() {
       loc: `${baseUrl}/sitemap/main.xml`,
       lastmod: mainLastMod,
     },
-    ...buckets.map((bucket) => {
+    ...buckets.flatMap((bucket) => {
       const top = bucket.articles[0];
-      return {
-        loc: `${baseUrl}/sitemap/${bucket.slug}.xml`,
-        lastmod: top ? toIsoDate(top.published_at || top.created_at) : fallbackNow,
-      };
+      const lastmod = top
+        ? toIsoDate(top.published_at || top.created_at)
+        : fallbackNow;
+      const pageCount = getCategorySitemapPageCount(bucket.articles.length);
+      const effectivePageCount = pageCount > 1 ? pageCount : 1;
+
+      return Array.from({length: effectivePageCount}, (_, index) => {
+        const filename = getCategorySitemapFilename(
+          bucket.slug,
+          effectivePageCount > 1 ? index + 1 : undefined,
+          bucket.articles.length
+        );
+        return {
+          loc: `${baseUrl}/sitemap/${filename}`,
+          lastmod,
+        };
+      });
     }),
   ];
 

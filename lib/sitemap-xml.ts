@@ -11,6 +11,23 @@ export interface SitemapCategoryBucket {
   articles: InbriefArticle[];
 }
 
+export const CATEGORY_SITEMAP_PAGE_SIZE = 1000;
+
+export function getCategorySitemapPageCount(articleCount: number): number {
+  if (articleCount <= 0) return 1;
+  return Math.ceil(articleCount / CATEGORY_SITEMAP_PAGE_SIZE);
+}
+
+export function getCategorySitemapFilename(
+  categorySlug: string,
+  pageNumber?: number,
+  articleCount = 0
+): string {
+  const pageCount = getCategorySitemapPageCount(articleCount);
+  if (pageCount <= 1 || pageNumber == null) return `${categorySlug}.xml`;
+  return `${categorySlug}-${pageNumber}.xml`;
+}
+
 export function resolveSitemapBaseUrl(): string {
   const rawBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').trim();
   const normalizedBasePath = rawBasePath
