@@ -2,6 +2,7 @@ import type {Metadata} from 'next';
 import Script from 'next/script';
 import './globals.css';
 import {ThemeProvider} from '@/components/ThemeProvider';
+import MobileAppPrompt from '@/components/MobileAppPrompt';
 
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
 
@@ -74,7 +75,10 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
         className="min-h-screen bg-[#F8F6F1] text-[#181613] antialiased transition-colors duration-200 dark:bg-[#111110] dark:text-[#F3F0EA]"
         suppressHydrationWarning
       >
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          {children}
+          <MobileAppPrompt />
+        </ThemeProvider>
         <Script
           id="google-adsense"
           src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0175657744917151"
