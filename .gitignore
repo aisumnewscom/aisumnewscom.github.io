@@ -7,3 +7,10 @@ coverage/
 .env*
 .env.example
 README.md
+__pycache__/rssnewsfetcher.cpython-314.pyc
+__pycache__/scheduler.cpython-314.pyc
+__pycache__/supabase_db.cpython-314.pyc
+__pycache__/test_rssnewsfetcher.cpython-314.pyc
+__pycache__/test_scheduler.cpython-314.pyc
+__pycache__/test_webapp.cpython-314.pyc
+__pycache__/webapp.cpython-314.pyc
