@@ -713,13 +713,10 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                           Original source
                         </p>
                         <p
-                          title={
-                            currentArticle.publisher_name ??
-                            formatPublisherName(
-                              currentArticle.publisher_name,
-                              currentArticle.source_url
-                            )
-                          }
+                          title={formatPublisherName(
+                            currentArticle.publisher_name,
+                            currentArticle.source_url
+                          )}
                           className="truncate text-xs font-medium text-[#181613] dark:text-[#F3F0EA]"
                         >
                           {formatPublisherName(

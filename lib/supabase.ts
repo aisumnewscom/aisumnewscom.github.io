@@ -179,19 +179,41 @@ export function formatPublisherName(
   sourceUrl?: string | null
 ): string {
   if (raw && raw.trim()) {
-    const trimmed = raw.trim();
-    if (trimmed.includes('|')) {
-      const parts = trimmed
+    // Remove "Google News" (case-insensitive) and tidy up leftover outer separators
+    let cleaned = raw
+      .replace(/google\s+news/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[\s\-:|]+|[\s\-:|]+$/g, '')
+      .trim();
+
+    // If publisher name contains "-" or ":", keep only the first title
+    const separatorIdx = cleaned.search(/[-:]/);
+    if (separatorIdx !== -1) {
+      const firstTitle = cleaned.slice(0, separatorIdx).trim();
+      if (firstTitle) {
+        cleaned = firstTitle;
+      } else {
+        cleaned = cleaned
+          .slice(separatorIdx + 1)
+          .replace(/^[\s\-:|]+/, '')
+          .trim();
+      }
+    }
+
+    if (cleaned.includes('|')) {
+      const parts = cleaned
         .split('|')
         .map((p) => p.trim())
         .filter(Boolean);
       const last = parts[parts.length - 1];
-      if (last && last.length <= 42) {
+      if (last) {
         return last;
       }
     }
-    if (trimmed.length <= 42) {
-      return trimmed;
+
+    if (cleaned) {
+      return cleaned;
     }
   }
 
