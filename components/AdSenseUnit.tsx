@@ -53,15 +53,45 @@ export default function AdSenseUnit({
   ariaLabel = 'Advertisement',
 }: AdSenseUnitProps) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const asideRef = useRef<HTMLElement>(null);
   const insRef = useRef<HTMLModElement>(null);
   const pushedRef = useRef(false);
+  const [isContainerVisible, setIsContainerVisible] = useState(false);
   const [slotState, setSlotState] = useState<{
     status: 'pending' | 'filled' | 'fallback';
     fallbackIndex: number;
   }>({status: 'pending', fallbackIndex: 0});
 
   useEffect(() => {
-    if (!mounted || slotState.status !== 'pending') return;
+    if (!mounted) return;
+    const container = asideRef.current;
+    if (!container) return;
+
+    const checkVisibility = () => {
+      const visible =
+        container.isConnected &&
+        container.offsetParent !== null &&
+        container.offsetWidth > 0;
+      setIsContainerVisible(visible);
+    };
+
+    checkVisibility();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(checkVisibility);
+      resizeObserver.observe(container);
+    }
+
+    window.addEventListener('resize', checkVisibility);
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', checkVisibility);
+    };
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!mounted || !isContainerVisible || slotState.status !== 'pending') return;
     const el = insRef.current;
     if (!el) return;
 
@@ -133,7 +163,14 @@ export default function AdSenseUnit({
     };
 
     const tryPushWhenReady = () => {
-      if (cancelled || !el.isConnected || el.offsetWidth <= 0) return false;
+      if (
+        cancelled ||
+        !el.isConnected ||
+        el.offsetParent === null ||
+        el.offsetWidth <= 0
+      ) {
+        return false;
+      }
 
       if (inspectSlotStatus()) return true;
 
@@ -153,6 +190,12 @@ export default function AdSenseUnit({
         if (el.dataset.adsbygoogleStatus) {
           pushedRef.current = true;
         } else {
+          const unprocessedCount = document.querySelectorAll(
+            'ins.adsbygoogle:not([data-adsbygoogle-status])'
+          ).length;
+          if (unprocessedCount === 0) {
+            return true;
+          }
           pushedRef.current = true;
           try {
             (window.adsbygoogle = window.adsbygoogle || []).push({});
@@ -219,7 +262,7 @@ export default function AdSenseUnit({
       cancelled = true;
       cleanupObservers();
     };
-  }, [mounted, slotState.status, adClient, adSlot]);
+  }, [mounted, isContainerVisible, slotState.status, adClient, adSlot]);
 
   const fallback = FALLBACK_ADS[slotState.fallbackIndex] ?? FALLBACK_ADS[0];
 
@@ -227,6 +270,7 @@ export default function AdSenseUnit({
 
   return (
     <aside
+      ref={asideRef}
       aria-label={ariaLabel}
       className={
         isCard
@@ -234,16 +278,8 @@ export default function AdSenseUnit({
           : `min-h-[600px] w-full overflow-hidden ${className}`
       }
     >
-      {mounted && (
-        <div
-          className={
-            slotState.status === 'fallback'
-              ? 'hidden'
-              : isCard
-                ? 'flex w-full flex-1'
-                : 'block w-full'
-          }
-        >
+      {mounted && isContainerVisible && slotState.status !== 'fallback' && (
+        <div className={isCard ? 'flex w-full flex-1' : 'block w-full'}>
           <ins
             ref={insRef}
             className={

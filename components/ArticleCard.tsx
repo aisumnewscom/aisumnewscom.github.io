@@ -144,7 +144,7 @@ export default function ArticleCard({
             Original source
           </p>
           <p
-            title={article.publisher_name ?? publisher}
+            title={publisher}
             className="truncate text-xs font-medium text-[#181613] dark:text-[#F3F0EA]"
           >
             {publisher}
