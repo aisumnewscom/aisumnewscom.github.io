@@ -5,6 +5,7 @@ import Link from 'next/link';
 import NewsFeed from '@/components/NewsFeed';
 import StoryViewer from '@/components/StoryViewer';
 import Header from '@/components/Header';
+import {parseLocalizedPathname} from '@/lib/languages';
 
 const emptySubscribe = () => () => {};
 
@@ -21,19 +22,30 @@ export default function NotFound() {
     return <div className="min-h-screen bg-[#F8F6F1] dark:bg-[#111110]" />;
   }
 
-  const categoryMatch = pathname.match(/\/category\/([^/]+)\/?$/);
-  if (categoryMatch && categoryMatch[1]) {
-    return <NewsFeed categorySlug={decodeURIComponent(categoryMatch[1])} />;
+  const parsed = parseLocalizedPathname(pathname);
+
+  if (parsed.categorySlug) {
+    return (
+      <NewsFeed
+        langCode={parsed.langCode}
+        categorySlug={parsed.categorySlug}
+      />
+    );
   }
 
-  const storyMatch = pathname.match(/\/story\/(\d+)(?:\/([^/]+))?\/?$/);
-  if (storyMatch && storyMatch[1]) {
-    const storyId = Number(storyMatch[1]);
+  if (parsed.storyId !== null || parsed.isStoryIndex) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#F8F6F1] dark:bg-[#111110]" />}>
-        <StoryViewer initialArticleId={Number.isFinite(storyId) ? storyId : null} />
+        <StoryViewer
+          langCode={parsed.langCode}
+          initialArticleId={parsed.storyId}
+        />
       </Suspense>
     );
+  }
+
+  if (parsed.langCode) {
+    return <NewsFeed langCode={parsed.langCode} categorySlug={null} />;
   }
 
   return (

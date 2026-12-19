@@ -13,6 +13,7 @@ import {useRouter} from 'next/navigation';
 import {MotionConfig, motion} from 'motion/react';
 import {AlertCircle, Loader2, RefreshCw, Search, X} from 'lucide-react';
 import Header from './Header';
+import LanguageBar from './LanguageBar';
 import ArticleCard from './ArticleCard';
 import ShareModal from './ShareModal';
 import AdSenseUnit from './AdSenseUnit';
@@ -43,8 +44,16 @@ import {
   groupArticlesByPeriod,
 } from '@/lib/article-grouping';
 
+import {
+  buildLocalizedCategoryPath,
+  buildLocalizedHomePath,
+  getLanguageInfo,
+  parseLocalizedPathname,
+} from '@/lib/languages';
+
 interface NewsFeedProps {
   categorySlug?: string | null;
+  langCode?: string | null;
 }
 
 interface ShareModalState {
@@ -110,23 +119,53 @@ function buildFeedWithAds(
   return result;
 }
 
-export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
+export default function NewsFeed({
+  categorySlug = null,
+  langCode = null,
+}: NewsFeedProps) {
   const router = useRouter();
   const {theme} = useTheme();
+  const activeLang = getLanguageInfo(langCode);
+  const resolvedLangCode = activeLang?.code ?? null;
+  const textDir = activeLang?.dir ?? 'ltr';
+
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const adSeed = useSyncExternalStore(emptySubscribe, getClientAdSeed, () => 0);
+
+  const subscribeForLang = useCallback(
+    (listener: () => void) => subscribeArticleStore(listener, resolvedLangCode),
+    [resolvedLangCode]
+  );
+  const getSnapshotForLang = useCallback(
+    () => getArticleStoreSnapshot(resolvedLangCode),
+    [resolvedLangCode]
+  );
+
   const store = useSyncExternalStore(
-    subscribeArticleStore,
-    getArticleStoreSnapshot,
+    subscribeForLang,
+    getSnapshotForLang,
     getArticleStoreServerSnapshot
   );
 
   const {articles, loadingInitial, loadingMore, error, hasMoreGlobal, categoryProgress} =
     store;
 
-  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(
-    categorySlug
+  const routeScopeKey = `${resolvedLangCode ?? 'en'}::${categorySlug ?? ''}`;
+  const [categoryOverride, setCategoryOverride] = useState<{
+    scopeKey: string;
+    slug: string | null;
+  } | null>(null);
+  const selectedCategorySlug =
+    categoryOverride?.scopeKey === routeScopeKey
+      ? categoryOverride.slug
+      : categorySlug;
+  const setSelectedCategorySlug = useCallback(
+    (nextSlug: string | null) => {
+      setCategoryOverride({scopeKey: routeScopeKey, slug: nextSlug});
+    },
+    [routeScopeKey]
   );
+
   const [timeGrouping, setTimeGrouping] = useState<TimeGrouping>('daily');
   const [searchQuery, setSearchQuery] = useState('');
   const [sharingArticleId, setSharingArticleId] = useState<number | null>(null);
@@ -134,29 +173,42 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
-  const handleSelectCategory = useCallback((nextSlug: string | null) => {
-    setSelectedCategorySlug(nextSlug);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = resolvedLangCode ?? 'en';
+  }, [resolvedLangCode]);
 
-    if (typeof window !== 'undefined') {
-      const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
-      const nextPath = nextSlug
-        ? `${basePath}/category/${encodeURIComponent(nextSlug)}`
-        : `${basePath}/`;
-      if (window.location.pathname !== nextPath) {
-        window.history.pushState({categorySlug: nextSlug}, '', nextPath);
+  const handleSelectCategory = useCallback(
+    (nextSlug: string | null) => {
+      setSelectedCategorySlug(nextSlug);
+
+      if (typeof window !== 'undefined') {
+        const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+        const routePath = nextSlug
+          ? buildLocalizedCategoryPath(nextSlug, resolvedLangCode)
+          : buildLocalizedHomePath(resolvedLangCode);
+        const nextPath = `${basePath}${routePath}`;
+        if (window.location.pathname !== nextPath) {
+          window.history.pushState(
+            {categorySlug: nextSlug, langCode: resolvedLangCode},
+            '',
+            nextPath
+          );
+        }
       }
-    }
-  }, []);
+    },
+    [resolvedLangCode, setSelectedCategorySlug]
+  );
 
   // Keep selected category synced with browser Back/Forward navigation
   useEffect(() => {
     const onPopState = () => {
-      const match = window.location.pathname.match(/\/category\/([^/]+)\/?$/);
-      setSelectedCategorySlug(match && match[1] ? decodeURIComponent(match[1]) : null);
+      const parsed = parseLocalizedPathname(window.location.pathname);
+      setSelectedCategorySlug(parsed.categorySlug);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [setSelectedCategorySlug]);
 
   // Resolve deep-linked ?article= param once initial cache/articles are ready
   useEffect(() => {
@@ -165,17 +217,25 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     const articleIdParam = params.get('article');
     if (!articleIdParam) return;
 
-    ensureInitialArticles().then(() => {
+    ensureInitialArticles(false, resolvedLangCode).then(() => {
       const targetId = Number(articleIdParam);
-      const current = getArticleStoreSnapshot().articles;
+      const current = getArticleStoreSnapshot(resolvedLangCode).articles;
       const match = current.find((a) => a.id === targetId);
       if (match) {
-        router.replace(buildStoryHref(match.id, match.title));
+        router.replace(
+          buildStoryHref(
+            match.id,
+            match.original_title || match.title,
+            null,
+            resolvedLangCode
+          )
+        );
       } else {
-        router.replace(`/story?id=${encodeURIComponent(articleIdParam)}`);
+        const prefix = resolvedLangCode ? `/${resolvedLangCode}` : '';
+        router.replace(`${prefix}/story?id=${encodeURIComponent(articleIdParam)}`);
       }
     });
-  }, [router]);
+  }, [router, resolvedLangCode]);
 
   // Keyboard shortcut "/" to focus search
   useEffect(() => {
@@ -224,16 +284,28 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
 
   // Fetch all of today's articles in the background on visit or revisit (Home or Category)
   useEffect(() => {
-    syncTodaysArticlesInBackground(activeCategoryName, {force: true});
+    syncTodaysArticlesInBackground(
+      activeCategoryName,
+      {force: true},
+      resolvedLangCode
+    );
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        syncTodaysArticlesInBackground(activeCategoryName);
+        syncTodaysArticlesInBackground(
+          activeCategoryName,
+          undefined,
+          resolvedLangCode
+        );
       }
     };
 
     const handlePageShow = (event: PageTransitionEvent) => {
-      syncTodaysArticlesInBackground(activeCategoryName, {force: event.persisted});
+      syncTodaysArticlesInBackground(
+        activeCategoryName,
+        {force: event.persisted},
+        resolvedLangCode
+      );
     };
 
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -245,7 +317,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('pageshow', handlePageShow);
     };
-  }, [activeCategoryName]);
+  }, [activeCategoryName, resolvedLangCode]);
 
   // Filter by selected category first, then instant search
   const categoryArticles = useMemo(() => {
@@ -273,7 +345,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          fetchNextArticlesBatch(activeCategoryName);
+          fetchNextArticlesBatch(activeCategoryName, resolvedLangCode);
         }
       },
       {rootMargin: '240px'}
@@ -281,7 +353,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [canLoadMore, loadingInitial, activeCategoryName]);
+  }, [canLoadMore, loadingInitial, activeCategoryName, resolvedLangCode]);
 
   const filteredArticles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -290,6 +362,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     return categoryArticles.filter((article) => {
       const haystack = [
         article.title,
+        article.original_title ?? '',
         article.body,
         article.category ?? '',
         formatPublisherName(article.publisher_name, article.source_url),
@@ -325,7 +398,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
     async (article: InbriefArticle) => {
       setSharingArticleId(article.id);
       try {
-        const outcome = await triggerArticleShare(article, theme);
+        const outcome = await triggerArticleShare(article, theme, resolvedLangCode);
         if (outcome.method === 'fallback-modal') {
           setShareModal((prev) => {
             if (prev?.assets.dataUrl) {
@@ -344,7 +417,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
         setSharingArticleId(null);
       }
     },
-    [theme]
+    [theme, resolvedLangCode]
   );
 
   const closeShareModal = useCallback(() => {
@@ -371,6 +444,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
       <div className="flex min-h-screen flex-col">
         <Header
           activeCategory={activeCategoryName}
+          langCode={resolvedLangCode}
           onSelectCategory={handleSelectCategory}
         />
 
@@ -380,6 +454,13 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
             aria-label="Edition header and search"
             className="border-b border-[#E6E1D6] pb-6 dark:border-[#2B2925]"
           >
+            <div className="mb-5">
+              <LanguageBar
+                activeLangCode={resolvedLangCode}
+                categorySlug={selectedCategorySlug}
+              />
+            </div>
+
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="max-w-2xl">
                 <p className="text-xs font-medium text-[#5C574F] dark:text-[#A59F95]">
@@ -387,6 +468,19 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                     <>
                       <span>{todayFormatted}</span>
                       <span aria-hidden="true" className="mx-2">
+                        ·
+                      </span>
+                    </>
+                  )}
+                  {activeLang && (
+                    <>
+                      <span dir={textDir} className="font-semibold text-[#B43B1B] dark:text-[#E05A36]">
+                        {activeLang.nativeName}
+                      </span>
+                      <span aria-hidden="true" className="mx-1.5">
+                        ({activeLang.name})
+                      </span>
+                      <span aria-hidden="true" className="mx-1.5">
                         ·
                       </span>
                     </>
@@ -403,9 +497,13 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 </h1>
 
                 <p className="mt-2 text-sm leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
-                  {activeCategoryName
-                    ? `Concise, verified summaries filed under ${activeCategoryName}.`
-                    : 'Short, curated news summaries across every desk—built for fast, focused reading.'}
+                  {activeLang
+                    ? activeCategoryName
+                      ? `Concise news summaries in ${activeLang.name} filed under ${activeCategoryName}.`
+                      : `Short, curated news summaries translated into ${activeLang.name} across every desk.`
+                    : activeCategoryName
+                      ? `Concise, verified summaries filed under ${activeCategoryName}.`
+                      : 'Short, curated news summaries across every desk—built for fast, focused reading.'}
                 </p>
               </div>
 
@@ -459,7 +557,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
               className="no-scrollbar mt-6 flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap"
             >
               <Link
-                href="/"
+                href={buildLocalizedHomePath(resolvedLangCode)}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelectCategory(null);
@@ -484,7 +582,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 return (
                   <Link
                     key={cat}
-                    href={`/category/${slug}`}
+                    href={buildLocalizedCategoryPath(slug, resolvedLangCode)}
                     onClick={(e) => {
                       e.preventDefault();
                       handleSelectCategory(slug);
@@ -521,7 +619,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
 
                 {selectedCategorySlug && (
                   <Link
-                    href="/"
+                    href={buildLocalizedHomePath(resolvedLangCode)}
                     onClick={(e) => {
                       e.preventDefault();
                       handleSelectCategory(null);
@@ -583,7 +681,11 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
               <button
                 type="button"
                 onClick={() =>
-                  syncTodaysArticlesInBackground(activeCategoryName, {force: true})
+                  syncTodaysArticlesInBackground(
+                    activeCategoryName,
+                    {force: true},
+                    resolvedLangCode
+                  )
                 }
                 className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] whitespace-nowrap transition-colors hover:bg-[#322E28] dark:bg-[#F3F0EA] dark:text-[#111110]"
               >
@@ -644,7 +746,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                   )}
                   {selectedCategorySlug && (
                     <Link
-                      href="/"
+                      href={buildLocalizedHomePath(resolvedLangCode)}
                       onClick={(e) => {
                         e.preventDefault();
                         handleSelectCategory(null);
@@ -700,6 +802,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                             key={item.article.id}
                             article={item.article}
                             activeCategorySlug={selectedCategorySlug}
+                            langCode={resolvedLangCode}
                             onSelectCategory={handleSelectCategory}
                             onShare={handleShare}
                             isSharing={sharingArticleId === item.article.id}
@@ -728,7 +831,9 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 >
                   <button
                     type="button"
-                    onClick={() => fetchNextArticlesBatch(activeCategoryName)}
+                    onClick={() =>
+                      fetchNextArticlesBatch(activeCategoryName, resolvedLangCode)
+                    }
                     disabled={loadingMore}
                     className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E6E1D6] bg-white px-4 text-xs font-medium text-[#5C574F] transition-colors hover:border-[#CFC8B8] hover:text-[#181613] disabled:opacity-60 dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:text-[#F3F0EA]"
                   >
@@ -755,7 +860,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <Link
-                href="/"
+                href={buildLocalizedHomePath(resolvedLangCode)}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelectCategory(null);
@@ -765,7 +870,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 All Stories
               </Link>
               <Link
-                href="/category/national-india"
+                href={buildLocalizedCategoryPath('national-india', resolvedLangCode)}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelectCategory('national-india');
@@ -775,7 +880,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 National
               </Link>
               <Link
-                href="/category/markets-and-finance"
+                href={buildLocalizedCategoryPath('markets-and-finance', resolvedLangCode)}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelectCategory('markets-and-finance');
@@ -785,7 +890,7 @@ export default function NewsFeed({categorySlug = null}: NewsFeedProps) {
                 Markets
               </Link>
               <Link
-                href="/category/health-and-wellness"
+                href={buildLocalizedCategoryPath('health-and-wellness', resolvedLangCode)}
                 onClick={(e) => {
                   e.preventDefault();
                   handleSelectCategory('health-and-wellness');

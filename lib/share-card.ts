@@ -6,6 +6,7 @@ import {
   getSafeExternalUrl,
 } from './supabase';
 import {slugifyTitle} from './categories';
+import {getLanguagePrefix} from './languages';
 
 export interface GeneratedShareAssets {
   blob: Blob;
@@ -506,21 +507,27 @@ export async function generateArticleShareImage(
   return {blob, file, dataUrl};
 }
 
-export function buildArticleShareUrl(article: InbriefArticle): string {
+export function buildArticleShareUrl(
+  article: InbriefArticle,
+  langCode?: string | null
+): string {
   if (typeof window === 'undefined') {
     return article.source_url;
   }
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
   const origin = window.location.origin;
   const normalizedBase = basePath.replace(/\/+$/, '');
-  return `${origin}${normalizedBase}/story/${article.id}/${slugifyTitle(article.title)}`;
+  const langPrefix = getLanguagePrefix(langCode ?? article.language_code);
+  const slugSource = article.original_title || article.title;
+  return `${origin}${normalizedBase}${langPrefix}/story/${article.id}/${slugifyTitle(slugSource)}`;
 }
 
 export async function triggerArticleShare(
   article: InbriefArticle,
-  theme: 'light' | 'dark'
+  theme: 'light' | 'dark',
+  langCode?: string | null
 ): Promise<ShareOutcome> {
-  const shareUrl = buildArticleShareUrl(article);
+  const shareUrl = buildArticleShareUrl(article, langCode);
   const sourceLink = getSafeExternalUrl(article.source_url) || shareUrl;
 
   const media = await loadArticleMedia(article.image_url, article.id);

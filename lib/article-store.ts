@@ -5,8 +5,9 @@ import {
   fetchArticlesPage,
   fetchTodaysArticles,
 } from './supabase';
+import {normalizeLanguageCode} from './languages';
 
-const STORAGE_KEY = 'inbrief_articles_store_v1';
+const BASE_STORAGE_KEY = 'inbrief_articles_store_v1';
 const BACKGROUND_REFRESH_TTL_MS = 2 * 60 * 1000; // 2 minutes
 const TODAY_RESYNC_COOLDOWN_MS = 15 * 1000; // 15 seconds for tab focus/visibility revisits
 
@@ -41,32 +42,70 @@ const SERVER_SNAPSHOT: ArticleStoreSnapshot = {
   categoryProgress: {},
 };
 
-let persistedState: PersistedArticleState = {
-  articles: [],
-  globalOffset: 0,
-  hasMoreGlobal: true,
-  categoryProgress: {},
-  lastSyncedAt: 0,
-};
+interface LanguageStoreEntry {
+  key: string;
+  langCode: string | null;
+  storageKey: string;
+  persistedState: PersistedArticleState;
+  currentSnapshot: ArticleStoreSnapshot;
+  storageHydrated: boolean;
+  inFlightInitial: Promise<void> | null;
+  inFlightMore: Promise<void> | null;
+  inFlightTodayByScope: Map<string, Promise<void>>;
+  lastTodaySyncByScope: Map<string, number>;
+  listeners: Set<() => void>;
+}
 
-let currentSnapshot: ArticleStoreSnapshot = {
-  articles: [],
-  loadingInitial: true,
-  loadingMore: false,
-  error: null,
-  hasMoreGlobal: true,
-  categoryProgress: {},
-};
+const storeEntries = new Map<string, LanguageStoreEntry>();
 
-let storageHydrated = false;
-let inFlightInitial: Promise<void> | null = null;
-let inFlightMore: Promise<void> | null = null;
-const inFlightTodayByScope = new Map<string, Promise<void>>();
-const lastTodaySyncByScope = new Map<string, number>();
-const listeners = new Set<() => void>();
+function resolveStoreKey(langCode?: string | null): {
+  key: string;
+  normalized: string | null;
+} {
+  const normalized = normalizeLanguageCode(langCode);
+  return {
+    key: normalized ?? 'en',
+    normalized,
+  };
+}
 
-function emit() {
-  for (const listener of listeners) {
+function getEntry(langCode?: string | null): LanguageStoreEntry {
+  const {key, normalized} = resolveStoreKey(langCode);
+  let entry = storeEntries.get(key);
+  if (!entry) {
+    entry = {
+      key,
+      langCode: normalized,
+      storageKey: normalized ? `${BASE_STORAGE_KEY}_${normalized}` : BASE_STORAGE_KEY,
+      persistedState: {
+        articles: [],
+        globalOffset: 0,
+        hasMoreGlobal: true,
+        categoryProgress: {},
+        lastSyncedAt: 0,
+      },
+      currentSnapshot: {
+        articles: [],
+        loadingInitial: true,
+        loadingMore: false,
+        error: null,
+        hasMoreGlobal: true,
+        categoryProgress: {},
+      },
+      storageHydrated: false,
+      inFlightInitial: null,
+      inFlightMore: null,
+      inFlightTodayByScope: new Map(),
+      lastTodaySyncByScope: new Map(),
+      listeners: new Set(),
+    };
+    storeEntries.set(key, entry);
+  }
+  return entry;
+}
+
+function emit(entry: LanguageStoreEntry) {
+  for (const listener of entry.listeners) {
     listener();
   }
 }
@@ -97,7 +136,7 @@ function sortAndDedupeArticles(
   });
 }
 
-function saveToLocalStorage(state: PersistedArticleState) {
+function saveToLocalStorage(storageKey: string, state: PersistedArticleState) {
   if (typeof window === 'undefined') return;
   const limits = [500, 300, 150, 50];
   for (const limit of limits) {
@@ -106,7 +145,7 @@ function saveToLocalStorage(state: PersistedArticleState) {
         ...state,
         articles: state.articles.slice(0, limit),
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      window.localStorage.setItem(storageKey, JSON.stringify(trimmed));
       return;
     } catch {
       // Try smaller cache size if storage quota is tight
@@ -114,16 +153,16 @@ function saveToLocalStorage(state: PersistedArticleState) {
   }
 }
 
-function hydrateFromLocalStorage() {
-  if (storageHydrated || typeof window === 'undefined') return;
-  storageHydrated = true;
+function hydrateFromLocalStorage(entry: LanguageStoreEntry) {
+  if (entry.storageHydrated || typeof window === 'undefined') return;
+  entry.storageHydrated = true;
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(entry.storageKey);
     if (!raw) return;
     const parsed = JSON.parse(raw) as Partial<PersistedArticleState>;
     if (Array.isArray(parsed.articles) && parsed.articles.length > 0) {
-      persistedState = {
+      entry.persistedState = {
         articles: parsed.articles,
         globalOffset:
           typeof parsed.globalOffset === 'number'
@@ -135,12 +174,12 @@ function hydrateFromLocalStorage() {
         lastSyncedAt:
           typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : 0,
       };
-      currentSnapshot = {
-        ...currentSnapshot,
-        articles: persistedState.articles,
+      entry.currentSnapshot = {
+        ...entry.currentSnapshot,
+        articles: entry.persistedState.articles,
         loadingInitial: false,
-        hasMoreGlobal: persistedState.hasMoreGlobal,
-        categoryProgress: persistedState.categoryProgress,
+        hasMoreGlobal: entry.persistedState.hasMoreGlobal,
+        categoryProgress: entry.persistedState.categoryProgress,
       };
     }
   } catch {
@@ -148,83 +187,97 @@ function hydrateFromLocalStorage() {
   }
 }
 
-function updateSnapshot(patch: Partial<ArticleStoreSnapshot>) {
-  currentSnapshot = {
-    ...currentSnapshot,
+function updateSnapshot(
+  entry: LanguageStoreEntry,
+  patch: Partial<ArticleStoreSnapshot>
+) {
+  entry.currentSnapshot = {
+    ...entry.currentSnapshot,
     ...patch,
   };
-  emit();
+  emit(entry);
 }
 
-export function subscribeArticleStore(listener: () => void): () => void {
-  hydrateFromLocalStorage();
-  listeners.add(listener);
+export function subscribeArticleStore(
+  listener: () => void,
+  langCode?: string | null
+): () => void {
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
+  entry.listeners.add(listener);
   return () => {
-    listeners.delete(listener);
+    entry.listeners.delete(listener);
   };
 }
 
-export function getArticleStoreSnapshot(): ArticleStoreSnapshot {
-  hydrateFromLocalStorage();
-  return currentSnapshot;
+export function getArticleStoreSnapshot(
+  langCode?: string | null
+): ArticleStoreSnapshot {
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
+  return entry.currentSnapshot;
 }
 
 export function getArticleStoreServerSnapshot(): ArticleStoreSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-export async function ensureInitialArticles(force = false): Promise<void> {
-  hydrateFromLocalStorage();
+export async function ensureInitialArticles(
+  force = false,
+  langCode?: string | null
+): Promise<void> {
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
 
-  const hasCached = persistedState.articles.length > 0;
+  const hasCached = entry.persistedState.articles.length > 0;
   const isFresh =
     hasCached &&
-    Date.now() - persistedState.lastSyncedAt < BACKGROUND_REFRESH_TTL_MS;
+    Date.now() - entry.persistedState.lastSyncedAt < BACKGROUND_REFRESH_TTL_MS;
 
   if (!force && isFresh) {
-    if (currentSnapshot.loadingInitial) {
-      updateSnapshot({loadingInitial: false});
+    if (entry.currentSnapshot.loadingInitial) {
+      updateSnapshot(entry, {loadingInitial: false});
     }
     return;
   }
 
-  if (inFlightInitial) {
-    return inFlightInitial;
+  if (entry.inFlightInitial) {
+    return entry.inFlightInitial;
   }
 
   if (!hasCached) {
-    updateSnapshot({loadingInitial: true, error: null});
+    updateSnapshot(entry, {loadingInitial: true, error: null});
   }
 
-  inFlightInitial = (async () => {
+  entry.inFlightInitial = (async () => {
     try {
-      const batch = await fetchArticlesPage(0, ARTICLES_PAGE_SIZE);
-      const merged = sortAndDedupeArticles(persistedState.articles, batch);
-      const nextOffset = Math.max(persistedState.globalOffset, batch.length);
+      const batch = await fetchArticlesPage(0, ARTICLES_PAGE_SIZE, null, entry.langCode);
+      const merged = sortAndDedupeArticles(entry.persistedState.articles, batch);
+      const nextOffset = Math.max(entry.persistedState.globalOffset, batch.length);
       const nextHasMore =
-        persistedState.globalOffset <= ARTICLES_PAGE_SIZE
+        entry.persistedState.globalOffset <= ARTICLES_PAGE_SIZE
           ? batch.length === ARTICLES_PAGE_SIZE
-          : persistedState.hasMoreGlobal;
+          : entry.persistedState.hasMoreGlobal;
 
-      persistedState = {
-        ...persistedState,
+      entry.persistedState = {
+        ...entry.persistedState,
         articles: merged,
         globalOffset: nextOffset,
         hasMoreGlobal: nextHasMore,
         lastSyncedAt: Date.now(),
       };
-      saveToLocalStorage(persistedState);
+      saveToLocalStorage(entry.storageKey, entry.persistedState);
 
-      updateSnapshot({
-        articles: persistedState.articles,
+      updateSnapshot(entry, {
+        articles: entry.persistedState.articles,
         loadingInitial: false,
         error: null,
-        hasMoreGlobal: persistedState.hasMoreGlobal,
-        categoryProgress: persistedState.categoryProgress,
+        hasMoreGlobal: entry.persistedState.hasMoreGlobal,
+        categoryProgress: entry.persistedState.categoryProgress,
       });
     } catch (err) {
-      if (persistedState.articles.length === 0) {
-        updateSnapshot({
+      if (entry.persistedState.articles.length === 0) {
+        updateSnapshot(entry, {
           loadingInitial: false,
           error:
             err instanceof Error
@@ -232,14 +285,14 @@ export async function ensureInitialArticles(force = false): Promise<void> {
               : 'Unable to reach the news feed right now.',
         });
       } else {
-        updateSnapshot({loadingInitial: false});
+        updateSnapshot(entry, {loadingInitial: false});
       }
     } finally {
-      inFlightInitial = null;
+      entry.inFlightInitial = null;
     }
   })();
 
-  return inFlightInitial;
+  return entry.inFlightInitial;
 }
 
 function getLocalStartOfTodayIso(): string {
@@ -249,39 +302,48 @@ function getLocalStartOfTodayIso(): string {
 
 export async function syncTodaysArticlesInBackground(
   categoryName?: string | null,
-  options?: {force?: boolean}
+  options?: {force?: boolean},
+  langCode?: string | null
 ): Promise<void> {
-  hydrateFromLocalStorage();
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
 
   const scopeKey = categoryName?.trim() || '__all__';
-  const existingPromise = inFlightTodayByScope.get(scopeKey);
+  const existingPromise = entry.inFlightTodayByScope.get(scopeKey);
   if (existingPromise) {
     return existingPromise;
   }
 
   const force = options?.force ?? false;
-  const lastSync = lastTodaySyncByScope.get(scopeKey) ?? 0;
+  const lastSync = entry.lastTodaySyncByScope.get(scopeKey) ?? 0;
   if (!force && Date.now() - lastSync < TODAY_RESYNC_COOLDOWN_MS) {
-    if (persistedState.articles.length > 0 && currentSnapshot.loadingInitial) {
-      updateSnapshot({loadingInitial: false});
+    if (entry.persistedState.articles.length > 0 && entry.currentSnapshot.loadingInitial) {
+      updateSnapshot(entry, {loadingInitial: false});
     }
     return;
   }
 
-  const hasCached = persistedState.articles.length > 0;
+  const hasCached = entry.persistedState.articles.length > 0;
   if (!hasCached) {
-    updateSnapshot({loadingInitial: true, error: null});
-  } else if (currentSnapshot.loadingInitial) {
-    updateSnapshot({loadingInitial: false});
+    updateSnapshot(entry, {loadingInitial: true, error: null});
+  } else if (entry.currentSnapshot.loadingInitial) {
+    updateSnapshot(entry, {loadingInitial: false});
   }
 
   const task = (async () => {
     try {
       const todayStartIso = getLocalStartOfTodayIso();
-      const todaysArticles = await fetchTodaysArticles(todayStartIso, categoryName);
-      const afterToday = sortAndDedupeArticles(persistedState.articles, todaysArticles);
+      const todaysArticles = await fetchTodaysArticles(
+        todayStartIso,
+        categoryName,
+        entry.langCode
+      );
+      const afterToday = sortAndDedupeArticles(
+        entry.persistedState.articles,
+        todaysArticles
+      );
 
-      // Ensure at least one 10-article page exists if today just started and has < 10 articles
+      // Ensure at least one 10-article page exists if today has < 10 articles
       let fallbackBatch: InbriefArticle[] = [];
       const scopeCountAfterToday = categoryName
         ? afterToday.filter(
@@ -292,14 +354,19 @@ export async function syncTodaysArticlesInBackground(
         : afterToday.length;
 
       if (scopeCountAfterToday < ARTICLES_PAGE_SIZE) {
-        fallbackBatch = await fetchArticlesPage(0, ARTICLES_PAGE_SIZE, categoryName);
+        fallbackBatch = await fetchArticlesPage(
+          0,
+          ARTICLES_PAGE_SIZE,
+          categoryName,
+          entry.langCode
+        );
       }
 
       const merged = sortAndDedupeArticles(afterToday, fallbackBatch);
 
-      const nextCategoryProgress = {...persistedState.categoryProgress};
-      let nextGlobalOffset = persistedState.globalOffset;
-      let nextHasMoreGlobal = persistedState.hasMoreGlobal;
+      const nextCategoryProgress = {...entry.persistedState.categoryProgress};
+      let nextGlobalOffset = entry.persistedState.globalOffset;
+      let nextHasMoreGlobal = entry.persistedState.hasMoreGlobal;
 
       if (categoryName) {
         const prevProgress = nextCategoryProgress[categoryName] ?? {
@@ -312,37 +379,41 @@ export async function syncTodaysArticlesInBackground(
           hasMore:
             fallbackBatch.length > 0
               ? fallbackBatch.length === ARTICLES_PAGE_SIZE
-              : prevProgress.hasMore,
+              : entry.langCode
+                ? false
+                : prevProgress.hasMore,
         };
       } else {
         const minLoadedGlobal = Math.max(todaysArticles.length, fallbackBatch.length);
-        nextGlobalOffset = Math.max(persistedState.globalOffset, minLoadedGlobal);
-        if (fallbackBatch.length > 0 && persistedState.globalOffset <= ARTICLES_PAGE_SIZE) {
+        nextGlobalOffset = Math.max(entry.persistedState.globalOffset, minLoadedGlobal);
+        if (fallbackBatch.length > 0 && entry.persistedState.globalOffset <= ARTICLES_PAGE_SIZE) {
           nextHasMoreGlobal = fallbackBatch.length === ARTICLES_PAGE_SIZE;
+        } else if (entry.langCode && todaysArticles.length === 0 && fallbackBatch.length === 0) {
+          nextHasMoreGlobal = false;
         }
       }
 
-      persistedState = {
-        ...persistedState,
+      entry.persistedState = {
+        ...entry.persistedState,
         articles: merged,
         globalOffset: nextGlobalOffset,
         hasMoreGlobal: nextHasMoreGlobal,
         categoryProgress: nextCategoryProgress,
         lastSyncedAt: Date.now(),
       };
-      lastTodaySyncByScope.set(scopeKey, Date.now());
-      saveToLocalStorage(persistedState);
+      entry.lastTodaySyncByScope.set(scopeKey, Date.now());
+      saveToLocalStorage(entry.storageKey, entry.persistedState);
 
-      updateSnapshot({
-        articles: persistedState.articles,
+      updateSnapshot(entry, {
+        articles: entry.persistedState.articles,
         loadingInitial: false,
         error: null,
-        hasMoreGlobal: persistedState.hasMoreGlobal,
-        categoryProgress: persistedState.categoryProgress,
+        hasMoreGlobal: entry.persistedState.hasMoreGlobal,
+        categoryProgress: entry.persistedState.categoryProgress,
       });
     } catch (err) {
-      if (persistedState.articles.length === 0) {
-        updateSnapshot({
+      if (entry.persistedState.articles.length === 0) {
+        updateSnapshot(entry, {
           loadingInitial: false,
           error:
             err instanceof Error
@@ -350,123 +421,132 @@ export async function syncTodaysArticlesInBackground(
               : 'Unable to reach the news feed right now.',
         });
       } else {
-        updateSnapshot({loadingInitial: false});
+        updateSnapshot(entry, {loadingInitial: false});
       }
     } finally {
-      inFlightTodayByScope.delete(scopeKey);
+      entry.inFlightTodayByScope.delete(scopeKey);
     }
   })();
 
-  inFlightTodayByScope.set(scopeKey, task);
+  entry.inFlightTodayByScope.set(scopeKey, task);
   return task;
 }
 
 export async function fetchNextArticlesBatch(
-  categoryName?: string | null
+  categoryName?: string | null,
+  langCode?: string | null
 ): Promise<void> {
-  hydrateFromLocalStorage();
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
 
-  if (inFlightMore) {
-    return inFlightMore;
+  if (entry.inFlightMore) {
+    return entry.inFlightMore;
   }
 
   if (categoryName) {
-    const progress = persistedState.categoryProgress[categoryName] ?? {
+    const progress = entry.persistedState.categoryProgress[categoryName] ?? {
       offset: 0,
       hasMore: true,
     };
     if (!progress.hasMore) return;
 
-    updateSnapshot({loadingMore: true});
-    inFlightMore = (async () => {
+    updateSnapshot(entry, {loadingMore: true});
+    entry.inFlightMore = (async () => {
       try {
         const batch = await fetchArticlesPage(
           progress.offset,
           ARTICLES_PAGE_SIZE,
-          categoryName
+          categoryName,
+          entry.langCode
         );
-        const merged = sortAndDedupeArticles(persistedState.articles, batch);
+        const merged = sortAndDedupeArticles(entry.persistedState.articles, batch);
         const nextCategoryProgress = {
-          ...persistedState.categoryProgress,
+          ...entry.persistedState.categoryProgress,
           [categoryName]: {
             offset: progress.offset + batch.length,
             hasMore: batch.length === ARTICLES_PAGE_SIZE,
           },
         };
 
-        persistedState = {
-          ...persistedState,
+        entry.persistedState = {
+          ...entry.persistedState,
           articles: merged,
           categoryProgress: nextCategoryProgress,
         };
-        saveToLocalStorage(persistedState);
+        saveToLocalStorage(entry.storageKey, entry.persistedState);
 
-        updateSnapshot({
-          articles: persistedState.articles,
+        updateSnapshot(entry, {
+          articles: entry.persistedState.articles,
           loadingMore: false,
-          categoryProgress: persistedState.categoryProgress,
+          categoryProgress: entry.persistedState.categoryProgress,
         });
       } catch {
-        updateSnapshot({loadingMore: false});
+        updateSnapshot(entry, {loadingMore: false});
       } finally {
-        inFlightMore = null;
+        entry.inFlightMore = null;
       }
     })();
 
-    return inFlightMore;
+    return entry.inFlightMore;
   }
 
-  if (!persistedState.hasMoreGlobal) return;
+  if (!entry.persistedState.hasMoreGlobal) return;
 
-  updateSnapshot({loadingMore: true});
-  inFlightMore = (async () => {
+  updateSnapshot(entry, {loadingMore: true});
+  entry.inFlightMore = (async () => {
     try {
       const batch = await fetchArticlesPage(
-        persistedState.globalOffset,
-        ARTICLES_PAGE_SIZE
+        entry.persistedState.globalOffset,
+        ARTICLES_PAGE_SIZE,
+        null,
+        entry.langCode
       );
-      const merged = sortAndDedupeArticles(persistedState.articles, batch);
+      const merged = sortAndDedupeArticles(entry.persistedState.articles, batch);
 
-      persistedState = {
-        ...persistedState,
+      entry.persistedState = {
+        ...entry.persistedState,
         articles: merged,
-        globalOffset: persistedState.globalOffset + batch.length,
+        globalOffset: entry.persistedState.globalOffset + batch.length,
         hasMoreGlobal: batch.length === ARTICLES_PAGE_SIZE,
       };
-      saveToLocalStorage(persistedState);
+      saveToLocalStorage(entry.storageKey, entry.persistedState);
 
-      updateSnapshot({
-        articles: persistedState.articles,
+      updateSnapshot(entry, {
+        articles: entry.persistedState.articles,
         loadingMore: false,
-        hasMoreGlobal: persistedState.hasMoreGlobal,
+        hasMoreGlobal: entry.persistedState.hasMoreGlobal,
       });
     } catch {
-      updateSnapshot({loadingMore: false});
+      updateSnapshot(entry, {loadingMore: false});
     } finally {
-      inFlightMore = null;
+      entry.inFlightMore = null;
     }
   })();
 
-  return inFlightMore;
+  return entry.inFlightMore;
 }
 
-export async function ensureArticlePresent(id: number): Promise<void> {
-  hydrateFromLocalStorage();
-  if (persistedState.articles.some((a) => a.id === id)) {
+export async function ensureArticlePresent(
+  id: number,
+  langCode?: string | null
+): Promise<void> {
+  const entry = getEntry(langCode);
+  hydrateFromLocalStorage(entry);
+  if (entry.persistedState.articles.some((a) => a.id === id)) {
     return;
   }
 
   try {
-    const single = await fetchArticleById(id);
+    const single = await fetchArticleById(id, entry.langCode);
     if (!single) return;
-    const merged = sortAndDedupeArticles(persistedState.articles, [single]);
-    persistedState = {
-      ...persistedState,
+    const merged = sortAndDedupeArticles(entry.persistedState.articles, [single]);
+    entry.persistedState = {
+      ...entry.persistedState,
       articles: merged,
     };
-    saveToLocalStorage(persistedState);
-    updateSnapshot({
-      articles: persistedState.articles,
+    saveToLocalStorage(entry.storageKey, entry.persistedState);
+    updateSnapshot(entry, {
+      articles: entry.persistedState.articles,
       loadingInitial: false,
     });
   } catch {
