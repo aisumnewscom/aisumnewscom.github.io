@@ -53,6 +53,12 @@ import {
   triggerArticleShare,
 } from '@/lib/share-card';
 
+import {
+  buildLocalizedCategoryPath,
+  buildLocalizedHomePath,
+  getLanguageInfo,
+} from '@/lib/languages';
+
 interface ShareModalState {
   article: InbriefArticle;
   shareUrl: string;
@@ -61,18 +67,35 @@ interface ShareModalState {
 
 interface StoryViewerProps {
   initialArticleId?: number | null;
+  langCode?: string | null;
 }
 
 const DRAG_THRESHOLD_PX = 64;
 
-export default function StoryViewer({initialArticleId = null}: StoryViewerProps) {
+export default function StoryViewer({
+  initialArticleId = null,
+  langCode = null,
+}: StoryViewerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const {theme} = useTheme();
 
+  const activeLang = getLanguageInfo(langCode);
+  const resolvedLangCode = activeLang?.code ?? null;
+  const textDir = activeLang?.dir ?? 'ltr';
+
+  const subscribeForLang = useCallback(
+    (listener: () => void) => subscribeArticleStore(listener, resolvedLangCode),
+    [resolvedLangCode]
+  );
+  const getSnapshotForLang = useCallback(
+    () => getArticleStoreSnapshot(resolvedLangCode),
+    [resolvedLangCode]
+  );
+
   const store = useSyncExternalStore(
-    subscribeArticleStore,
-    getArticleStoreSnapshot,
+    subscribeForLang,
+    getSnapshotForLang,
     getArticleStoreServerSnapshot
   );
 
@@ -108,21 +131,27 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
       const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
       const relativeStory = buildStoryHref(
         article.id,
-        article.title,
-        categorySlugParam
+        article.original_title || article.title,
+        categorySlugParam,
+        resolvedLangCode
       );
       return `${basePath}${relativeStory}`;
     },
-    [categorySlugParam]
+    [categorySlugParam, resolvedLangCode]
   );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = resolvedLangCode ?? 'en';
+  }, [resolvedLangCode]);
 
   // Hydrate initial 10 articles (or serve from localStorage) & ensure deep-linked ID exists
   useEffect(() => {
-    ensureInitialArticles();
+    ensureInitialArticles(false, resolvedLangCode);
     if (resolvedInitialId !== null) {
-      ensureArticlePresent(resolvedInitialId);
+      ensureArticlePresent(resolvedInitialId, resolvedLangCode);
     }
-  }, [resolvedInitialId]);
+  }, [resolvedInitialId, resolvedLangCode]);
 
   const deckArticles = useMemo(() => {
     if (!categorySlugParam) return articles;
@@ -163,7 +192,8 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
     const safeImg = getSafeExternalUrl(currentArticle.image_url);
     const canonicalFullUrl = `${window.location.origin}${canonicalPath}`;
 
-    document.title = `${articleTitle} — inbrief`;
+    const titleSuffix = activeLang ? `inbrief (${activeLang.name})` : 'inbrief';
+    document.title = `${articleTitle} — ${titleSuffix}`;
 
     const upsertMeta = (
       attr: 'name' | 'property',
@@ -195,11 +225,11 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
     upsertMeta('name', 'twitter:title', articleTitle);
     upsertMeta('name', 'twitter:description', metaDesc);
     upsertMeta('name', 'twitter:image', safeImg);
-  }, [currentArticle, buildBrowserStoryUrl]);
+  }, [currentArticle, buildBrowserStoryUrl, activeLang]);
 
   const backHref = categorySlugParam
-    ? `/category/${encodeURIComponent(categorySlugParam)}`
-    : '/';
+    ? buildLocalizedCategoryPath(categorySlugParam, resolvedLangCode)
+    : buildLocalizedHomePath(resolvedLangCode);
 
   const activeCategoryName = useMemo(() => {
     if (!categorySlugParam) {
@@ -232,7 +262,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
       return;
     }
     if (currentIndex >= deckArticles.length - 1) {
-      fetchNextArticlesBatch(categoryFilterForBatch);
+      fetchNextArticlesBatch(categoryFilterForBatch, resolvedLangCode);
     }
   }, [
     currentIndex,
@@ -241,6 +271,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
     loadingInitial,
     loadingMore,
     categoryFilterForBatch,
+    resolvedLangCode,
   ]);
 
   const backLabel = categorySlugParam
@@ -357,7 +388,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
     async (article: InbriefArticle) => {
       setSharing(true);
       try {
-        const outcome = await triggerArticleShare(article, theme);
+        const outcome = await triggerArticleShare(article, theme, resolvedLangCode);
         if (outcome.method === 'fallback-modal') {
           setShareModal((prev) => {
             if (prev?.assets.dataUrl) {
@@ -376,7 +407,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
         setSharing(false);
       }
     },
-    [theme]
+    [theme, resolvedLangCode]
   );
 
   const closeShareModal = useCallback(() => {
@@ -403,7 +434,10 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
       >
         {/* Desktop-only Header & Sub-bar (hidden on mobile and tablet for full-screen story view) */}
         <div className="hidden lg:block">
-          <Header activeCategory={categorySlugParam ? activeCategoryName : null} />
+          <Header
+            activeCategory={categorySlugParam ? activeCategoryName : null}
+            langCode={resolvedLangCode}
+          />
 
           <div className="shrink-0 border-b border-[#E6E1D6] bg-[#F8F6F1] dark:border-[#2B2925] dark:bg-[#111110]">
             <div className="mx-auto flex h-11 max-w-[780px] items-center justify-between gap-4 px-6">
@@ -498,7 +532,7 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                   </Link>
                   <button
                     type="button"
-                    onClick={() => ensureInitialArticles(true)}
+                    onClick={() => ensureInitialArticles(true, resolvedLangCode)}
                     className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#181613] px-4 py-2 text-xs font-medium text-[#F8F6F1] dark:bg-[#F3F0EA] dark:text-[#111110]"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -573,7 +607,10 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                     <div className="absolute inset-x-0 bottom-0 z-10 px-5 pb-7 sm:px-8 sm:pb-8 lg:hidden">
                       <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/85">
                         <Link
-                          href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
+                          href={buildLocalizedCategoryPath(
+                            slugifyCategory(currentArticle.category?.trim() || 'General'),
+                            resolvedLangCode
+                          )}
                           className="font-medium text-[#FF8C69] hover:underline"
                         >
                           {currentArticle.category || 'General'}
@@ -596,6 +633,8 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                       </div>
 
                       <h1
+                        dir={textDir}
+                        lang={resolvedLangCode ?? undefined}
                         className={`w-full font-serif font-semibold leading-[1.24] tracking-[-0.01em] text-white [text-wrap:pretty] ${
                           currentArticle.title.length > 95
                             ? 'text-[17px] sm:text-xl'
@@ -660,7 +699,10 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                       <div className="hidden lg:block">
                         <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5C574F] dark:text-[#A59F95]">
                           <Link
-                            href={`/category/${slugifyCategory(currentArticle.category?.trim() || 'General')}`}
+                            href={buildLocalizedCategoryPath(
+                              slugifyCategory(currentArticle.category?.trim() || 'General'),
+                              resolvedLangCode
+                            )}
                             className="font-medium text-[#B43B1B] hover:underline dark:text-[#E05A36]"
                           >
                             {currentArticle.category || 'General'}
@@ -683,6 +725,8 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                         </div>
 
                         <h1
+                          dir={textDir}
+                          lang={resolvedLangCode ?? undefined}
                           className={`mb-3.5 w-full font-serif font-semibold leading-[1.28] tracking-[-0.01em] text-[#181613] [text-wrap:pretty] dark:text-[#F3F0EA] ${
                             currentArticle.title.length > 90
                               ? 'text-xl'
@@ -694,6 +738,8 @@ export default function StoryViewer({initialArticleId = null}: StoryViewerProps)
                       </div>
 
                       <p
+                        dir={textDir}
+                        lang={resolvedLangCode ?? undefined}
                         className={`text-[#3F3B36] dark:text-[#D1CBC0] ${
                           currentArticle.body.length > 420
                             ? 'text-[14px] leading-[1.58] sm:text-[15px] sm:leading-[1.64]'

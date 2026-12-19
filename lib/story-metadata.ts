@@ -1,5 +1,6 @@
 import type {Metadata} from 'next';
 import {slugifyTitle} from './categories';
+import {getLanguageInfo, getLanguagePrefix} from './languages';
 import {resolveSitemapBaseUrl, toIsoDate} from './sitemap-xml';
 import {
   InbriefArticle,
@@ -23,25 +24,31 @@ export function buildMetaDescriptionFromBody(
 
 export async function buildStoryPageMetadata(
   articleId: number,
-  fallbackSlug?: string
+  fallbackSlug?: string,
+  langCode?: string | null
 ): Promise<Metadata> {
+  const langInfo = getLanguageInfo(langCode);
+  const resolvedLang = langInfo?.code ?? null;
+  const langPrefix = getLanguagePrefix(resolvedLang);
   const article = Number.isFinite(articleId)
-    ? await fetchArticleByIdForMetadata(articleId)
+    ? await fetchArticleByIdForMetadata(articleId, resolvedLang)
     : null;
   const baseUrl = resolveSitemapBaseUrl();
 
   if (article) {
     const articleTitle = article.title.trim();
+    const slugSource = article.original_title || articleTitle;
     const description = buildMetaDescriptionFromBody(article.body);
     const safeImage = getSafeExternalUrl(article.image_url);
-    const canonicalUrl = `${baseUrl}/story/${article.id}/${slugifyTitle(articleTitle)}/`;
+    const canonicalUrl = `${baseUrl}${langPrefix}/story/${article.id}/${slugifyTitle(slugSource)}/`;
     const publishedIso =
       article.published_at || article.created_at
         ? toIsoDate(article.published_at || article.created_at)
         : undefined;
+    const titleSuffix = langInfo ? `inbrief (${langInfo.name})` : 'inbrief';
 
     return {
-      title: `${articleTitle} — inbrief`,
+      title: `${articleTitle} — ${titleSuffix}`,
       description,
       alternates: {
         canonical: canonicalUrl,
@@ -52,6 +59,7 @@ export async function buildStoryPageMetadata(
         siteName: 'inbrief',
         title: articleTitle,
         description,
+        ...(langInfo ? {locale: langInfo.bcp47.replace('-', '_')} : {}),
         ...(publishedIso ? {publishedTime: publishedIso} : {}),
         ...(article.category ? {section: article.category} : {}),
         ...(safeImage
@@ -80,10 +88,13 @@ export async function buildStoryPageMetadata(
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
   const fallbackTitle = readable || 'Story';
-  const fallbackDescription = 'Concise news summary on inbrief.';
+  const fallbackDescription = langInfo
+    ? `Concise news summary in ${langInfo.name} on inbrief.`
+    : 'Concise news summary on inbrief.';
+  const titleSuffix = langInfo ? `inbrief (${langInfo.name})` : 'inbrief';
 
   return {
-    title: `${fallbackTitle} — inbrief`,
+    title: `${fallbackTitle} — ${titleSuffix}`,
     description: fallbackDescription,
     openGraph: {
       type: 'article',
@@ -99,9 +110,15 @@ export async function buildStoryPageMetadata(
   };
 }
 
-export function buildStoryNewsArticleJsonLd(article: InbriefArticle) {
+export function buildStoryNewsArticleJsonLd(
+  article: InbriefArticle,
+  langCode?: string | null
+) {
   const baseUrl = resolveSitemapBaseUrl();
-  const canonicalUrl = `${baseUrl}/story/${article.id}/${slugifyTitle(article.title)}/`;
+  const langInfo = getLanguageInfo(langCode ?? article.language_code);
+  const langPrefix = getLanguagePrefix(langInfo?.code ?? null);
+  const slugSource = article.original_title || article.title;
+  const canonicalUrl = `${baseUrl}${langPrefix}/story/${article.id}/${slugifyTitle(slugSource)}/`;
   const safeImage = getSafeExternalUrl(article.image_url);
 
   return {
@@ -109,6 +126,7 @@ export function buildStoryNewsArticleJsonLd(article: InbriefArticle) {
     '@type': 'NewsArticle',
     headline: article.title,
     description: buildMetaDescriptionFromBody(article.body),
+    ...(langInfo ? {inLanguage: langInfo.code} : {}),
     ...(safeImage ? {image: [safeImage]} : {}),
     ...(article.published_at || article.created_at
       ? {datePublished: toIsoDate(article.published_at || article.created_at)}

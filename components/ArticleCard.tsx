@@ -16,10 +16,12 @@ import {
   getSafeExternalUrl,
 } from '@/lib/supabase';
 import {buildStoryHref, slugifyCategory} from '@/lib/categories';
+import {buildLocalizedCategoryPath, getLanguageInfo} from '@/lib/languages';
 
 interface ArticleCardProps {
   article: InbriefArticle;
   activeCategorySlug?: string | null;
+  langCode?: string | null;
   onSelectCategory?: (slug: string | null) => void;
   onShare: (article: InbriefArticle) => Promise<void>;
   isSharing?: boolean;
@@ -28,6 +30,7 @@ interface ArticleCardProps {
 export default function ArticleCard({
   article,
   activeCategorySlug = null,
+  langCode = null,
   onSelectCategory,
   onShare,
   isSharing = false,
@@ -40,11 +43,15 @@ export default function ArticleCard({
   const readLabel = estimateReadSeconds(article.body);
   const categoryName = article.category?.trim() || 'General';
   const categorySlug = slugifyCategory(categoryName);
-  const categoryHref = `/category/${categorySlug}`;
+  const activeLang = getLanguageInfo(langCode ?? article.language_code);
+  const resolvedLangCode = activeLang?.code ?? null;
+  const textDir = activeLang?.dir ?? 'ltr';
+  const categoryHref = buildLocalizedCategoryPath(categorySlug, resolvedLangCode);
   const storyHref = buildStoryHref(
     article.id,
-    article.title,
-    activeCategorySlug
+    article.original_title || article.title,
+    activeCategorySlug,
+    resolvedLangCode
   );
   const hasImage = Boolean(article.image_url && !imageError);
 
@@ -127,7 +134,11 @@ export default function ArticleCard({
           <span className="tabular-nums">{readLabel}</span>
         </div>
 
-        <h2 className="font-serif text-xl font-semibold leading-[1.3] tracking-[-0.01em] text-[#181613] [text-wrap:balance] dark:text-[#F3F0EA] dark:tracking-[0.005em]">
+        <h2
+          dir={textDir}
+          lang={resolvedLangCode ?? undefined}
+          className="font-serif text-xl font-semibold leading-[1.3] tracking-[-0.01em] text-[#181613] [text-wrap:balance] dark:text-[#F3F0EA] dark:tracking-[0.005em]"
+        >
           <Link
             href={storyHref}
             className="block text-left transition-colors hover:text-[#B43B1B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:hover:text-[#E05A36]"

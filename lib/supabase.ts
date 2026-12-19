@@ -1,4 +1,5 @@
 import {DEFAULT_CATEGORIES} from './categories';
+import {normalizeLanguageCode} from './languages';
 
 export const SUPABASE_URL =
   process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://supabase.narzary.com';
@@ -22,16 +23,93 @@ export interface InbriefArticle {
   published_at: string | null;
   category: string | null;
   created_at?: string | null;
+  language_code?: string | null;
+  language_name?: string | null;
+  translated_at?: string | null;
+}
+
+interface TranslatedArticleRow {
+  id: number;
+  article_id: number;
+  language_code: string;
+  language_name: string | null;
+  source_language: string | null;
+  title: string;
+  body: string;
+  translated_at: string | null;
+  inbrief_articles: {
+    id: number;
+    source_url: string;
+    publisher_name: string | null;
+    original_title: string | null;
+    title: string;
+    image_url: string | null;
+    published_at: string | null;
+    category: string | null;
+    created_at: string | null;
+  } | null;
 }
 
 const ARTICLE_SELECT =
   'id,source_url,publisher_name,original_title,title,body,image_url,published_at,category,created_at';
 
+const TRANSLATED_SELECT =
+  'id,article_id,language_code,language_name,source_language,title,body,translated_at,inbrief_articles!inner(id,source_url,publisher_name,original_title,title,image_url,published_at,category,created_at)';
+
+function mapTranslatedRow(row: TranslatedArticleRow): InbriefArticle | null {
+  const base = row.inbrief_articles;
+  if (!base) return null;
+  return {
+    id: base.id,
+    source_url: base.source_url,
+    publisher_name: base.publisher_name,
+    original_title: base.original_title || base.title,
+    title: row.title,
+    body: row.body,
+    image_url: base.image_url,
+    published_at: base.published_at,
+    category: base.category,
+    created_at: base.created_at || row.translated_at,
+    language_code: row.language_code,
+    language_name: row.language_name,
+    translated_at: row.translated_at,
+  };
+}
+
 export async function fetchArticlesPage(
   offset = 0,
   limit = ARTICLES_PAGE_SIZE,
-  categoryName?: string | null
+  categoryName?: string | null,
+  langCode?: string | null
 ): Promise<InbriefArticle[]> {
+  const normalizedLang = normalizeLanguageCode(langCode);
+
+  if (normalizedLang) {
+    const categoryFilter = categoryName
+      ? `&inbrief_articles.category=eq.${encodeURIComponent(categoryName)}`
+      : '';
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`;
+
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to load translated articles (${response.status})`);
+    }
+
+    const rows = (await response.json()) as TranslatedArticleRow[];
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .map(mapTranslatedRow)
+      .filter((item): item is InbriefArticle => item !== null);
+  }
+
   const categoryFilter = categoryName
     ? `&category=eq.${encodeURIComponent(categoryName)}`
     : '';
@@ -56,14 +134,59 @@ export async function fetchArticlesPage(
 
 export async function fetchTodaysArticles(
   sinceIso: string,
-  categoryName?: string | null
+  categoryName?: string | null,
+  langCode?: string | null
 ): Promise<InbriefArticle[]> {
   const BATCH_SIZE = 100;
   const MAX_TODAY_ARTICLES = 1000;
+  const normalizedLang = normalizeLanguageCode(langCode);
+  const encodedSince = encodeURIComponent(sinceIso);
+
+  if (normalizedLang) {
+    const categoryFilter = categoryName
+      ? `&inbrief_articles.category=eq.${encodeURIComponent(categoryName)}`
+      : '';
+    const dateFilter = `&inbrief_articles.published_at=gte.${encodedSince}`;
+    const collected: InbriefArticle[] = [];
+    let offset = 0;
+
+    while (offset < MAX_TODAY_ARTICLES) {
+      const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${dateFilter}&order=translated_at.desc,article_id.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+
+      const response = await fetch(endpoint, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to load today's translated articles (${response.status})`);
+      }
+
+      const rows = (await response.json()) as TranslatedArticleRow[];
+      if (!Array.isArray(rows) || rows.length === 0) {
+        break;
+      }
+
+      const mapped = rows
+        .map(mapTranslatedRow)
+        .filter((item): item is InbriefArticle => item !== null);
+      collected.push(...mapped);
+      if (rows.length < BATCH_SIZE) {
+        break;
+      }
+      offset += rows.length;
+    }
+
+    return collected;
+  }
+
   const categoryFilter = categoryName
     ? `&category=eq.${encodeURIComponent(categoryName)}`
     : '';
-  const encodedSince = encodeURIComponent(sinceIso);
   const dateFilter = `&or=(published_at.gte.${encodedSince},and(published_at.is.null,created_at.gte.${encodedSince}))`;
 
   const collected: InbriefArticle[] = [];
@@ -100,7 +223,32 @@ export async function fetchTodaysArticles(
   return collected;
 }
 
-export async function fetchArticleById(id: number): Promise<InbriefArticle | null> {
+export async function fetchArticleById(
+  id: number,
+  langCode?: string | null
+): Promise<InbriefArticle | null> {
+  const normalizedLang = normalizeLanguageCode(langCode);
+
+  if (normalizedLang) {
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}&article_id=eq.${id}&limit=1`;
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const rows = (await response.json()) as TranslatedArticleRow[];
+    if (Array.isArray(rows) && rows.length > 0) {
+      return mapTranslatedRow(rows[0]);
+    }
+    return null;
+  }
+
   const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
 
   const response = await fetch(endpoint, {
@@ -121,12 +269,33 @@ export async function fetchArticleById(id: number): Promise<InbriefArticle | nul
 }
 
 export async function fetchArticleByIdForMetadata(
-  id: number
+  id: number,
+  langCode?: string | null
 ): Promise<InbriefArticle | null> {
   if (!Number.isFinite(id)) return null;
-  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
+  const normalizedLang = normalizeLanguageCode(langCode);
 
   try {
+    if (normalizedLang) {
+      const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}&article_id=eq.${id}&limit=1`;
+      const response = await fetch(endpoint, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          Accept: 'application/json',
+        },
+      });
+      if (!response.ok) {
+        return null;
+      }
+      const rows = (await response.json()) as TranslatedArticleRow[];
+      if (Array.isArray(rows) && rows.length > 0) {
+        return mapTranslatedRow(rows[0]);
+      }
+      return null;
+    }
+
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
     const response = await fetch(endpoint, {
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
@@ -146,8 +315,58 @@ export async function fetchArticleByIdForMetadata(
   }
 }
 
-export async function fetchArticles(limit = 300): Promise<InbriefArticle[]> {
-  return fetchArticlesPage(0, limit);
+export async function fetchAllTranslatedArticlesForStaticParams(): Promise<
+  Array<{language_code: string; article_id: number; slug_title: string}>
+> {
+  const results: Array<{
+    language_code: string;
+    article_id: number;
+    slug_title: string;
+  }> = [];
+  const pageSize = 1000;
+  let offset = 0;
+
+  while (true) {
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=article_id,language_code,title,inbrief_articles!inner(original_title,title)&order=translated_at.desc&limit=${pageSize}&offset=${offset}`;
+    const response = await fetch(endpoint, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) break;
+    const rows = (await response.json()) as Array<{
+      article_id: number;
+      language_code: string;
+      title: string;
+      inbrief_articles: {original_title: string | null; title: string} | null;
+    }>;
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    for (const row of rows) {
+      const normalized = normalizeLanguageCode(row.language_code);
+      if (!normalized) continue;
+      results.push({
+        language_code: normalized,
+        article_id: row.article_id,
+        slug_title:
+          row.inbrief_articles?.original_title ||
+          row.inbrief_articles?.title ||
+          row.title,
+      });
+    }
+    if (rows.length < pageSize) break;
+    offset += rows.length;
+  }
+
+  return results;
+}
+
+export async function fetchArticles(
+  limit = 300,
+  langCode?: string | null
+): Promise<InbriefArticle[]> {
+  return fetchArticlesPage(0, limit, null, langCode);
 }
 
 export async function fetchKnownCategories(): Promise<string[]> {

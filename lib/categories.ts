@@ -1,3 +1,5 @@
+import {getLanguagePrefix} from './languages';
+
 export const DEFAULT_CATEGORIES = [
   'National / India',
   'Markets & Finance',
@@ -36,9 +38,11 @@ export function slugifyTitle(title: string): string {
 export function buildStoryHref(
   id: number,
   title: string,
-  categorySlug?: string | null
+  categorySlug?: string | null,
+  langCode?: string | null
 ): string {
-  const base = `/story/${id}/${slugifyTitle(title)}`;
+  const prefix = getLanguagePrefix(langCode);
+  const base = `${prefix}/story/${id}/${slugifyTitle(title)}`;
   if (categorySlug) {
     return `${base}?category=${encodeURIComponent(categorySlug)}`;
   }
