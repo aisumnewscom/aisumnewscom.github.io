@@ -26,7 +26,7 @@ export const SUPPORTED_LANGUAGES = [
 export type LanguageInfo = (typeof SUPPORTED_LANGUAGES)[number];
 export type LanguageCode = LanguageInfo['code'];
 
-export const DEFAULT_SELECTED_LANGUAGES: LanguageCode[] = ['as', 'hi'];
+export const DEFAULT_SELECTED_LANGUAGES: LanguageCode[] = ['hi', 'brx'];
 export const MIN_SELECTED_LANGUAGES = 2;
 
 export const LANGUAGE_MAP: Record<LanguageCode, LanguageInfo> =

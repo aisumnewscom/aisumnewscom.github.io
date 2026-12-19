@@ -45,6 +45,7 @@ import {
 } from '@/lib/article-grouping';
 
 import {
+  SUPPORTED_LANGUAGES,
   buildLocalizedCategoryPath,
   buildLocalizedHomePath,
   getLanguageInfo,
@@ -850,56 +851,105 @@ export default function NewsFeed({
 
         {/* Quiet Editorial Footer */}
         <footer className="border-t border-[#E6E1D6] bg-[#F3EFE6]/60 py-8 dark:border-[#2B2925] dark:bg-[#141312]">
-          <div className="mx-auto flex max-w-[1240px] flex-col items-start justify-between gap-4 px-4 text-xs text-[#5C574F] sm:flex-row sm:items-center sm:px-6 lg:px-8 dark:text-[#A59F95]">
-            <div className="flex items-center gap-3">
-              <span className="font-serif text-base font-bold text-[#181613] dark:text-[#F3F0EA]">
-                inbrief
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Short, verified news summaries with original source links.</span>
+          <div className="mx-auto max-w-[1240px] px-4 text-xs text-[#5C574F] sm:px-6 lg:px-8 dark:text-[#A59F95]">
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <span className="font-serif text-base font-bold text-[#181613] dark:text-[#F3F0EA]">
+                  inbrief
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Short, verified news summaries with original source links.</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href={buildLocalizedHomePath(resolvedLangCode)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleSelectCategory(null);
+                  }}
+                  className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+                >
+                  All Stories
+                </Link>
+                <Link
+                  href={buildLocalizedCategoryPath('national-india', resolvedLangCode)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleSelectCategory('national-india');
+                  }}
+                  className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+                >
+                  National
+                </Link>
+                <Link
+                  href={buildLocalizedCategoryPath('markets-and-finance', resolvedLangCode)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleSelectCategory('markets-and-finance');
+                  }}
+                  className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+                >
+                  Markets
+                </Link>
+                <Link
+                  href={buildLocalizedCategoryPath('health-and-wellness', resolvedLangCode)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleSelectCategory('health-and-wellness');
+                  }}
+                  className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
+                >
+                  Health
+                </Link>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-4">
-              <Link
-                href={buildLocalizedHomePath(resolvedLangCode)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleSelectCategory(null);
-                }}
-                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
-              >
-                All Stories
-              </Link>
-              <Link
-                href={buildLocalizedCategoryPath('national-india', resolvedLangCode)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleSelectCategory('national-india');
-                }}
-                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
-              >
-                National
-              </Link>
-              <Link
-                href={buildLocalizedCategoryPath('markets-and-finance', resolvedLangCode)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleSelectCategory('markets-and-finance');
-                }}
-                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
-              >
-                Markets
-              </Link>
-              <Link
-                href={buildLocalizedCategoryPath('health-and-wellness', resolvedLangCode)}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleSelectCategory('health-and-wellness');
-                }}
-                className="hover:text-[#181613] dark:hover:text-[#F3F0EA]"
-              >
-                Health
-              </Link>
-            </div>
+
+            <nav
+              aria-label="News in all available languages"
+              className="mt-7 border-t border-[#E6E1D6] pt-6 dark:border-[#2B2925]"
+            >
+              <h2 className="mb-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#857E73] dark:text-[#8E887E]">
+                News by language
+              </h2>
+              <ul className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3">
+                <li>
+                  <Link
+                    href={buildLocalizedHomePath(null)}
+                    className={`inline-flex items-baseline gap-1.5 transition-colors hover:text-[#181613] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:hover:text-[#F3F0EA] ${
+                      !resolvedLangCode
+                        ? 'font-semibold text-[#B43B1B] dark:text-[#E05A36]'
+                        : ''
+                    }`}
+                  >
+                    <span>English News</span>
+                  </Link>
+                </li>
+                {SUPPORTED_LANGUAGES.map((lang) => {
+                  const isActive = resolvedLangCode === lang.code;
+                  return (
+                    <li key={lang.code}>
+                      <Link
+                        href={buildLocalizedHomePath(lang.code)}
+                        hrefLang={lang.code}
+                        className={`inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 transition-colors hover:text-[#181613] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:hover:text-[#F3F0EA] ${
+                          isActive
+                            ? 'font-semibold text-[#B43B1B] dark:text-[#E05A36]'
+                            : ''
+                        }`}
+                      >
+                        <span>{lang.name} News</span>
+                        <span
+                          dir={lang.dir}
+                          className="text-[11px] opacity-75"
+                        >
+                          ({lang.nativeName})
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
           </div>
         </footer>
 
