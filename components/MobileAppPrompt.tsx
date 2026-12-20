@@ -21,6 +21,31 @@ function buildAppIntentUrl() {
   return `intent://${intentPath}#Intent;scheme=${protocol.slice(0, -1)};package=${PACKAGE_NAME};S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
 }
 
+const DEFAULT_APP_DOWNLOAD_URL =
+  'https://raw.githubusercontent.com/sanjibnarzary/myapks/main/dl/inbrief.apk';
+
+function resolveAppDownloadUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_APP_DOWNLOAD_URL?.trim();
+  if (!configured) return DEFAULT_APP_DOWNLOAD_URL;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback to default APK URL below
+  }
+  return DEFAULT_APP_DOWNLOAD_URL;
+}
+
+function isDirectApkUrl(url: string): boolean {
+  try {
+    return new URL(url).pathname.toLowerCase().endsWith('.apk');
+  } catch {
+    return false;
+  }
+}
+
 export default function MobileAppPrompt() {
   const [visible, setVisible] = useState(false);
 
@@ -55,7 +80,8 @@ export default function MobileAppPrompt() {
 
   if (!visible) return null;
 
-  const playStoreUrl = `https://play.google.com/store/apps/details?id=${PACKAGE_NAME}`;
+  const appDownloadUrl = resolveAppDownloadUrl();
+  const isApk = isDirectApkUrl(appDownloadUrl);
 
   return (
     <div
@@ -95,7 +121,8 @@ export default function MobileAppPrompt() {
           Open app
         </button>
         <a
-          href={playStoreUrl}
+          href={appDownloadUrl}
+          {...(isApk ? {download: 'inbrief.apk'} : {})}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#D8D1C2] px-3 text-sm font-semibold transition-colors hover:bg-[#ECE7DD] dark:border-[#3A3731] dark:hover:bg-[#23211E]"

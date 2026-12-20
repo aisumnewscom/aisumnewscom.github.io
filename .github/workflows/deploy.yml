@@ -39,6 +39,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL || vars.site_url || 'https://www.aisumnews.com' }}
           NEXT_PUBLIC_SUPABASE_URL: "https://supabase.narzary.com"
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_tzRsj34yF1mgWhTzOKJLDD_c6vOL8xK"
+          NEXT_PUBLIC_APP_DOWNLOAD_URL: ${{ vars.NEXT_PUBLIC_APP_DOWNLOAD_URL || 'https://raw.githubusercontent.com/sanjibnarzary/myapks/main/dl/inbrief.apk' }}
         run: bun run build:gh-pages
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
