@@ -190,6 +190,9 @@ export default function StoryViewer({
         ? `${cleanedBody.slice(0, 197).trimEnd()}...`
         : cleanedBody || 'Concise news summary on inbrief.';
     const safeImg = getSafeExternalUrl(currentArticle.image_url);
+    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+    const defaultOgImg = `${window.location.origin}${basePath}/og-default.jpg`;
+    const resolvedOgImg = safeImg || defaultOgImg;
     const canonicalFullUrl = `${window.location.origin}${canonicalPath}`;
 
     const titleSuffix = activeLang ? `inbrief (${activeLang.name})` : 'inbrief';
@@ -220,11 +223,13 @@ export default function StoryViewer({
     upsertMeta('property', 'og:title', articleTitle);
     upsertMeta('property', 'og:description', metaDesc);
     upsertMeta('property', 'og:url', canonicalFullUrl);
-    upsertMeta('property', 'og:image', safeImg);
-    upsertMeta('name', 'twitter:card', safeImg ? 'summary_large_image' : 'summary');
+    upsertMeta('property', 'og:image', resolvedOgImg);
+    upsertMeta('property', 'og:image:alt', articleTitle);
+    upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:title', articleTitle);
     upsertMeta('name', 'twitter:description', metaDesc);
-    upsertMeta('name', 'twitter:image', safeImg);
+    upsertMeta('name', 'twitter:image', resolvedOgImg);
+    upsertMeta('name', 'twitter:image:alt', articleTitle);
   }, [currentArticle, buildBrowserStoryUrl, activeLang]);
 
   const backHref = categorySlugParam

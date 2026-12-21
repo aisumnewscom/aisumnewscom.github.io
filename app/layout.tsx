@@ -6,8 +6,11 @@ import MobileAppPrompt from '@/components/MobileAppPrompt';
 
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
 
+const baseUrl = resolveSitemapBaseUrl();
+const defaultOgImage = `${baseUrl}/og-default.jpg`;
+
 export const metadata: Metadata = {
-  metadataBase: new URL(resolveSitemapBaseUrl()),
+  metadataBase: new URL(`${baseUrl}/`),
   title: 'inbrief — Concise News Summaries',
   description:
     'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
@@ -17,12 +20,28 @@ export const metadata: Metadata = {
     description:
       'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
     type: 'website',
+    images: [
+      {
+        url: defaultOgImage,
+        secureUrl: defaultOgImage,
+        width: 1376,
+        height: 768,
+        type: 'image/jpeg',
+        alt: 'inbrief — Concise News Summaries',
+      },
+    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'inbrief — Concise News Summaries',
     description:
       'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
+    images: [
+      {
+        url: defaultOgImage,
+        alt: 'inbrief — Concise News Summaries',
+      },
+    ],
   },
   other: {
     'google-adsense-account': 'ca-pub-0175657744917151',

@@ -2,9 +2,36 @@ import React, {Suspense} from 'react';
 import type {Metadata} from 'next';
 import StoryViewer from '@/components/StoryViewer';
 
+import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+
+const storyBaseUrl = resolveSitemapBaseUrl();
+const storyDefaultImage = `${storyBaseUrl}/og-default.jpg`;
+
 export const metadata: Metadata = {
   title: 'Story — inbrief',
   description: 'Read concise news stories on inbrief.',
+  openGraph: {
+    type: 'website',
+    siteName: 'inbrief',
+    title: 'Story — inbrief',
+    description: 'Read concise news stories on inbrief.',
+    images: [
+      {
+        url: storyDefaultImage,
+        secureUrl: storyDefaultImage,
+        width: 1376,
+        height: 768,
+        type: 'image/jpeg',
+        alt: 'inbrief',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Story — inbrief',
+    description: 'Read concise news stories on inbrief.',
+    images: [{url: storyDefaultImage, alt: 'inbrief'}],
+  },
 };
 
 export default function StoryPage() {

@@ -22,6 +22,10 @@ export function buildMetaDescriptionFromBody(
   return `${trimmed.trimEnd()}...`;
 }
 
+export function getDefaultOgImageUrl(baseUrl: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}/og-default.jpg`;
+}
+
 export async function buildStoryPageMetadata(
   articleId: number,
   fallbackSlug?: string,
@@ -30,22 +34,43 @@ export async function buildStoryPageMetadata(
   const langInfo = getLanguageInfo(langCode);
   const resolvedLang = langInfo?.code ?? null;
   const langPrefix = getLanguagePrefix(resolvedLang);
-  const article = Number.isFinite(articleId)
+  let article = Number.isFinite(articleId)
     ? await fetchArticleByIdForMetadata(articleId, resolvedLang)
     : null;
+  if (!article && resolvedLang && Number.isFinite(articleId)) {
+    article = await fetchArticleByIdForMetadata(articleId, null);
+  }
   const baseUrl = resolveSitemapBaseUrl();
+  const defaultOgImage = getDefaultOgImageUrl(baseUrl);
 
   if (article) {
     const articleTitle = article.title.trim();
     const slugSource = article.original_title || articleTitle;
     const description = buildMetaDescriptionFromBody(article.body);
     const safeImage = getSafeExternalUrl(article.image_url);
+    const resolvedImage = safeImage || defaultOgImage;
     const canonicalUrl = `${baseUrl}${langPrefix}/story/${article.id}/${slugifyTitle(slugSource)}/`;
     const publishedIso =
       article.published_at || article.created_at
         ? toIsoDate(article.published_at || article.created_at)
         : undefined;
+    const publisher = formatPublisherName(article.publisher_name, article.source_url);
     const titleSuffix = langInfo ? `inbrief (${langInfo.name})` : 'inbrief';
+
+    const ogImageDescriptor = safeImage
+      ? {
+          url: safeImage,
+          ...(safeImage.startsWith('https://') ? {secureUrl: safeImage} : {}),
+          alt: articleTitle,
+        }
+      : {
+          url: defaultOgImage,
+          secureUrl: defaultOgImage,
+          width: 1376,
+          height: 768,
+          type: 'image/jpeg',
+          alt: articleTitle,
+        };
 
     return {
       title: `${articleTitle} — ${titleSuffix}`,
@@ -62,22 +87,19 @@ export async function buildStoryPageMetadata(
         ...(langInfo ? {locale: langInfo.bcp47.replace('-', '_')} : {}),
         ...(publishedIso ? {publishedTime: publishedIso} : {}),
         ...(article.category ? {section: article.category} : {}),
-        ...(safeImage
-          ? {
-              images: [
-                {
-                  url: safeImage,
-                  alt: articleTitle,
-                },
-              ],
-            }
-          : {}),
+        authors: [publisher],
+        images: [ogImageDescriptor],
       },
       twitter: {
-        card: safeImage ? 'summary_large_image' : 'summary',
+        card: 'summary_large_image',
         title: articleTitle,
         description,
-        ...(safeImage ? {images: [safeImage]} : {}),
+        images: [
+          {
+            url: resolvedImage,
+            alt: articleTitle,
+          },
+        ],
       },
     };
   }
@@ -92,20 +114,40 @@ export async function buildStoryPageMetadata(
     ? `Concise news summary in ${langInfo.name} on inbrief.`
     : 'Concise news summary on inbrief.';
   const titleSuffix = langInfo ? `inbrief (${langInfo.name})` : 'inbrief';
+  const canonicalFallback = Number.isFinite(articleId)
+    ? `${baseUrl}${langPrefix}/story/${articleId}/${fallbackSlug || 'story'}/`
+    : `${baseUrl}${langPrefix}/story/`;
 
   return {
     title: `${fallbackTitle} — ${titleSuffix}`,
     description: fallbackDescription,
     openGraph: {
       type: 'article',
+      url: canonicalFallback,
       siteName: 'inbrief',
       title: fallbackTitle,
       description: fallbackDescription,
+      images: [
+        {
+          url: defaultOgImage,
+          secureUrl: defaultOgImage,
+          width: 1376,
+          height: 768,
+          type: 'image/jpeg',
+          alt: fallbackTitle,
+        },
+      ],
     },
     twitter: {
-      card: 'summary',
+      card: 'summary_large_image',
       title: fallbackTitle,
       description: fallbackDescription,
+      images: [
+        {
+          url: defaultOgImage,
+          alt: fallbackTitle,
+        },
+      ],
     },
   };
 }
@@ -120,6 +162,7 @@ export function buildStoryNewsArticleJsonLd(
   const slugSource = article.original_title || article.title;
   const canonicalUrl = `${baseUrl}${langPrefix}/story/${article.id}/${slugifyTitle(slugSource)}/`;
   const safeImage = getSafeExternalUrl(article.image_url);
+  const resolvedImage = safeImage || getDefaultOgImageUrl(baseUrl);
 
   return {
     '@context': 'https://schema.org',
@@ -127,7 +170,7 @@ export function buildStoryNewsArticleJsonLd(
     headline: article.title,
     description: buildMetaDescriptionFromBody(article.body),
     ...(langInfo ? {inLanguage: langInfo.code} : {}),
-    ...(safeImage ? {image: [safeImage]} : {}),
+    image: [resolvedImage],
     ...(article.published_at || article.created_at
       ? {datePublished: toIsoDate(article.published_at || article.created_at)}
       : {}),

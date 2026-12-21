@@ -14,6 +14,9 @@ import {
 } from '@/lib/story-metadata';
 
 export async function generateStaticParams() {
+  if (process.env.GITHUB_PAGES !== 'true') {
+    return [];
+  }
   try {
     const items = await fetchAllTranslatedArticlesForStaticParams();
     if (items.length > 0) {
@@ -53,9 +56,12 @@ export default async function LocalizedStoryDetailPage({
 
   const normalizedLang = lang.toLowerCase();
   const numericId = Number(id);
-  const article = Number.isFinite(numericId)
+  let article = Number.isFinite(numericId)
     ? await fetchArticleByIdForMetadata(numericId, normalizedLang)
     : null;
+  if (!article && Number.isFinite(numericId)) {
+    article = await fetchArticleByIdForMetadata(numericId, null);
+  }
   const jsonLd = article
     ? buildStoryNewsArticleJsonLd(article, normalizedLang)
     : null;
