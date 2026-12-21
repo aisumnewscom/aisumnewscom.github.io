@@ -275,6 +275,9 @@ export async function fetchArticleByIdForMetadata(
   if (!Number.isFinite(id)) return null;
   const normalizedLang = normalizeLanguageCode(langCode);
 
+  const fetchCacheOption: RequestInit =
+    process.env.GITHUB_PAGES !== 'true' ? {cache: 'no-store'} : {};
+
   try {
     if (normalizedLang) {
       const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}&article_id=eq.${id}&limit=1`;
@@ -284,6 +287,7 @@ export async function fetchArticleByIdForMetadata(
           Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
           Accept: 'application/json',
         },
+        ...fetchCacheOption,
       });
       if (!response.ok) {
         return null;
@@ -302,6 +306,7 @@ export async function fetchArticleByIdForMetadata(
         Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
         Accept: 'application/json',
       },
+      ...fetchCacheOption,
     });
 
     if (!response.ok) {

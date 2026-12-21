@@ -204,10 +204,16 @@ export default function StoryViewer({
       value: string | null
     ) => {
       const selector = `meta[${attr}="${key}"]`;
-      let el = document.head.querySelector<HTMLMetaElement>(selector);
+      const matches = Array.from(
+        document.head.querySelectorAll<HTMLMetaElement>(selector)
+      );
       if (!value) {
-        if (el) el.remove();
+        matches.forEach((node) => node.remove());
         return;
+      }
+      let el = matches[0];
+      if (matches.length > 1) {
+        matches.slice(1).forEach((node) => node.remove());
       }
       if (!el) {
         el = document.createElement('meta');
@@ -217,6 +223,16 @@ export default function StoryViewer({
       el.setAttribute('content', value);
     };
 
+    const canonicalLink =
+      document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]') ||
+      (() => {
+        const link = document.createElement('link');
+        link.setAttribute('rel', 'canonical');
+        document.head.appendChild(link);
+        return link;
+      })();
+    canonicalLink.setAttribute('href', canonicalFullUrl);
+
     upsertMeta('name', 'description', metaDesc);
     upsertMeta('property', 'og:type', 'article');
     upsertMeta('property', 'og:site_name', 'inbrief');
@@ -224,6 +240,14 @@ export default function StoryViewer({
     upsertMeta('property', 'og:description', metaDesc);
     upsertMeta('property', 'og:url', canonicalFullUrl);
     upsertMeta('property', 'og:image', resolvedOgImg);
+    upsertMeta(
+      'property',
+      'og:image:secure_url',
+      resolvedOgImg.startsWith('https://') ? resolvedOgImg : null
+    );
+    upsertMeta('property', 'og:image:width', safeImg ? null : '1376');
+    upsertMeta('property', 'og:image:height', safeImg ? null : '768');
+    upsertMeta('property', 'og:image:type', safeImg ? null : 'image/jpeg');
     upsertMeta('property', 'og:image:alt', articleTitle);
     upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:title', articleTitle);

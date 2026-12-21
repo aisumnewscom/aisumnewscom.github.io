@@ -176,7 +176,7 @@ ${body}
 
 export function buildStoryCanonicalUrl(
   baseUrl: string,
-  article: Pick<InbriefArticle, 'id' | 'title'>
+  article: Pick<InbriefArticle, 'id' | 'title' | 'original_title'>
 ): string {
-  return `${baseUrl}/story/${article.id}/${slugifyTitle(article.title)}/`;
+  return `${baseUrl}/story/${article.id}/${slugifyTitle(article.original_title || article.title)}/`;
 }
