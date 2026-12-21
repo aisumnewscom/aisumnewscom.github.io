@@ -26,6 +26,34 @@ export function getDefaultOgImageUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/og-default.jpg`;
 }
 
+async function resolveRuntimeBaseUrl(): Promise<string> {
+  if (process.env.GITHUB_PAGES === 'true') {
+    return resolveSitemapBaseUrl();
+  }
+  try {
+    const {headers} = await import('next/headers');
+    const h = await headers();
+    const rawHost = h.get('x-forwarded-host') || h.get('host');
+    if (rawHost) {
+      const host = rawHost.split(',')[0].trim();
+      const rawProto = h.get('x-forwarded-proto');
+      const proto = rawProto
+        ? rawProto.split(',')[0].trim()
+        : host.startsWith('localhost') || host.startsWith('127.0.0.1')
+          ? 'http'
+          : 'https';
+      const rawBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').trim();
+      const normalizedBasePath = rawBasePath
+        ? `/${rawBasePath.replace(/^\/+|\/+$/g, '')}`
+        : '';
+      return `${proto}://${host}${normalizedBasePath}`;
+    }
+  } catch {
+    // Fallback outside request context or during static export
+  }
+  return resolveSitemapBaseUrl();
+}
+
 export async function buildStoryPageMetadata(
   articleId: number,
   fallbackSlug?: string,
@@ -40,7 +68,7 @@ export async function buildStoryPageMetadata(
   if (!article && resolvedLang && Number.isFinite(articleId)) {
     article = await fetchArticleByIdForMetadata(articleId, null);
   }
-  const baseUrl = resolveSitemapBaseUrl();
+  const baseUrl = await resolveRuntimeBaseUrl();
   const defaultOgImage = getDefaultOgImageUrl(baseUrl);
 
   if (article) {

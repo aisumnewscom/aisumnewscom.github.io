@@ -233,7 +233,7 @@ export default function NewsFeed({
         );
       } else {
         const prefix = resolvedLangCode ? `/${resolvedLangCode}` : '';
-        router.replace(`${prefix}/story?id=${encodeURIComponent(articleIdParam)}`);
+        router.replace(`${prefix}/story/${encodeURIComponent(articleIdParam)}`);
       }
     });
   }, [router, resolvedLangCode]);

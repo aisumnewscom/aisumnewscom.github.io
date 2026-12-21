@@ -16,10 +16,20 @@ export async function generateStaticParams() {
   try {
     const articles = await fetchAllArticlesForSitemap();
     if (articles.length > 0) {
-      return articles.map((article) => ({
-        id: String(article.id),
-        slug: slugifyTitle(article.title),
-      }));
+      const paramsList: Array<{id: string; slug: string}> = [];
+      const seen = new Set<string>();
+      for (const article of articles) {
+        const primarySlug = slugifyTitle(article.original_title || article.title);
+        const titleSlug = slugifyTitle(article.title);
+        for (const slug of [primarySlug, titleSlug]) {
+          const key = `${article.id}:${slug}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            paramsList.push({id: String(article.id), slug});
+          }
+        }
+      }
+      return paramsList;
     }
   } catch {
     // Fallback below if offline during static build
