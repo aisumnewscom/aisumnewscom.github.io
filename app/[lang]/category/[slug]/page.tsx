@@ -14,6 +14,8 @@ import {
 } from '@/lib/languages';
 import {fetchKnownCategories} from '@/lib/supabase';
 
+import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+
 export async function generateStaticParams() {
   const categories = await fetchKnownCategories();
   const params: Array<{lang: string; slug: string}> = [];
@@ -44,15 +46,37 @@ export async function generateMetadata({
   }
   const known = [...DEFAULT_CATEGORIES];
   const label = findCategoryBySlug(known, slug) ?? deslugifyFallback(slug);
+  const baseUrl = resolveSitemapBaseUrl();
+  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const title = `${label} — inbrief (${info.name})`;
+  const description = `Concise news summaries in ${info.name} (${info.nativeName}) under ${label} on inbrief.`;
 
   return {
-    title: `${label} — inbrief (${info.name})`,
-    description: `Concise news summaries in ${info.name} (${info.nativeName}) under ${label} on inbrief.`,
+    title,
+    description,
     openGraph: {
       siteName: 'inbrief',
-      title: `${label} — inbrief (${info.name})`,
-      description: `Concise news summaries in ${info.name} under ${label} on inbrief.`,
+      title,
+      description,
+      type: 'website',
+      url: `${baseUrl}/${info.code}/category/${encodeURIComponent(slug)}/`,
       locale: info.bcp47.replace('-', '_'),
+      images: [
+        {
+          url: defaultOgImage,
+          secureUrl: defaultOgImage,
+          width: 1376,
+          height: 768,
+          type: 'image/jpeg',
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [{url: defaultOgImage, alt: title}],
     },
   };
 }

@@ -10,6 +10,9 @@ import {
 } from '@/lib/story-metadata';
 
 export async function generateStaticParams() {
+  if (process.env.GITHUB_PAGES !== 'true') {
+    return [];
+  }
   try {
     const articles = await fetchAllArticlesForSitemap();
     if (articles.length > 0) {

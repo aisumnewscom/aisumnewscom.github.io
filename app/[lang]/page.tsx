@@ -7,6 +7,8 @@ import {
   isSupportedLanguage,
 } from '@/lib/languages';
 
+import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+
 export function generateStaticParams() {
   return SUPPORTED_LANGUAGES.map((lang) => ({
     lang: lang.code,
@@ -26,15 +28,37 @@ export async function generateMetadata({
     };
   }
 
+  const baseUrl = resolveSitemapBaseUrl();
+  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const title = `inbrief (${info.name}) — ${info.nativeName} News Summaries`;
+  const description = `Short, concise news summaries translated into ${info.name} (${info.nativeName}) across national, markets, health, environment, and culture.`;
+
   return {
-    title: `inbrief (${info.name}) — ${info.nativeName} News Summaries`,
-    description: `Short, concise news summaries translated into ${info.name} (${info.nativeName}) across national, markets, health, environment, and culture.`,
+    title,
+    description,
     openGraph: {
       siteName: 'inbrief',
-      title: `inbrief (${info.name}) — ${info.nativeName} News Summaries`,
-      description: `Short, concise news summaries translated into ${info.name} (${info.nativeName}) on inbrief.`,
+      title,
+      description,
       type: 'website',
+      url: `${baseUrl}/${info.code}/`,
       locale: info.bcp47.replace('-', '_'),
+      images: [
+        {
+          url: defaultOgImage,
+          secureUrl: defaultOgImage,
+          width: 1376,
+          height: 768,
+          type: 'image/jpeg',
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [{url: defaultOgImage, alt: title}],
     },
   };
 }

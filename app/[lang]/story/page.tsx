@@ -8,6 +8,8 @@ import {
   isSupportedLanguage,
 } from '@/lib/languages';
 
+import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+
 export function generateStaticParams() {
   return SUPPORTED_LANGUAGES.map((lang) => ({
     lang: lang.code,
@@ -21,11 +23,38 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const {lang} = await params;
   const info = getLanguageInfo(lang);
+  const baseUrl = resolveSitemapBaseUrl();
+  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const title = info ? `Story — inbrief (${info.name})` : 'Story — inbrief';
+  const description = info
+    ? `Read concise news stories translated into ${info.name} on inbrief.`
+    : 'Read concise news stories on inbrief.';
+
   return {
-    title: info ? `Story — inbrief (${info.name})` : 'Story — inbrief',
-    description: info
-      ? `Read concise news stories translated into ${info.name} on inbrief.`
-      : 'Read concise news stories on inbrief.',
+    title,
+    description,
+    openGraph: {
+      type: 'website',
+      siteName: 'inbrief',
+      title,
+      description,
+      images: [
+        {
+          url: defaultOgImage,
+          secureUrl: defaultOgImage,
+          width: 1376,
+          height: 768,
+          type: 'image/jpeg',
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [{url: defaultOgImage, alt: title}],
+    },
   };
 }
 
