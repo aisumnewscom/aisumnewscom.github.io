@@ -19,7 +19,11 @@ import ArticleCard from './ArticleCard';
 import ShareModal from './ShareModal';
 import AdSenseUnit from './AdSenseUnit';
 import {useTheme} from './ThemeProvider';
-import {InbriefArticle, formatPublisherName} from '@/lib/supabase';
+import {
+  InbriefArticle,
+  formatPublisherName,
+  getSafeExternalUrl,
+} from '@/lib/supabase';
 import {
   ensureInitialArticles,
   fetchNextArticlesBatch,
@@ -321,14 +325,19 @@ export default function NewsFeed({
     };
   }, [activeCategoryName, resolvedLangCode]);
 
+  // Exclude articles without a valid image URL from both home and category feeds
+  const feedArticlesWithImage = useMemo(() => {
+    return articles.filter((article) => Boolean(getSafeExternalUrl(article.image_url)));
+  }, [articles]);
+
   // Filter by selected category first, then instant search
   const categoryArticles = useMemo(() => {
-    if (!selectedCategorySlug) return articles;
-    return articles.filter((article) => {
+    if (!selectedCategorySlug) return feedArticlesWithImage;
+    return feedArticlesWithImage.filter((article) => {
       const cat = article.category?.trim() || 'General';
       return slugifyCategory(cat) === selectedCategorySlug.toLowerCase();
     });
-  }, [articles, selectedCategorySlug]);
+  }, [feedArticlesWithImage, selectedCategorySlug]);
 
   const canLoadMore = useMemo(() => {
     if (searchQuery.trim()) return false;
@@ -387,14 +396,14 @@ export default function NewsFeed({
   // Counts per category for subtle index clarity
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const article of articles) {
+    for (const article of feedArticlesWithImage) {
       const cat = article.category?.trim();
       if (cat) {
         counts[cat] = (counts[cat] || 0) + 1;
       }
     }
     return counts;
-  }, [articles]);
+  }, [feedArticlesWithImage]);
 
   const handleShare = useCallback(
     async (article: InbriefArticle) => {

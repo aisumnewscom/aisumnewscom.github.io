@@ -89,7 +89,8 @@ export async function fetchArticlesPage(
     const categoryFilter = categoryName
       ? `&inbrief_articles.category=eq.${encodeURIComponent(categoryName)}`
       : '';
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`;
+    const imageFilter = '&inbrief_articles.image_url=not.is.null&inbrief_articles.image_url=neq.';
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${imageFilter}&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`;
 
     const response = await fetch(endpoint, {
       headers: {
@@ -114,7 +115,8 @@ export async function fetchArticlesPage(
   const categoryFilter = categoryName
     ? `&category=eq.${encodeURIComponent(categoryName)}`
     : '';
-  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${limit}&offset=${offset}`;
+  const imageFilter = '&image_url=not.is.null&image_url=neq.';
+  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${imageFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${limit}&offset=${offset}`;
 
   const response = await fetch(endpoint, {
     headers: {
@@ -148,11 +150,12 @@ export async function fetchTodaysArticles(
       ? `&inbrief_articles.category=eq.${encodeURIComponent(categoryName)}`
       : '';
     const dateFilter = `&inbrief_articles.published_at=gte.${encodedSince}`;
+    const imageFilter = '&inbrief_articles.image_url=not.is.null&inbrief_articles.image_url=neq.';
     const collected: InbriefArticle[] = [];
     let offset = 0;
 
     while (offset < MAX_TODAY_ARTICLES) {
-      const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${dateFilter}&order=translated_at.desc,article_id.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+      const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${dateFilter}${imageFilter}&order=translated_at.desc,article_id.desc&limit=${BATCH_SIZE}&offset=${offset}`;
 
       const response = await fetch(endpoint, {
         headers: {
@@ -189,12 +192,13 @@ export async function fetchTodaysArticles(
     ? `&category=eq.${encodeURIComponent(categoryName)}`
     : '';
   const dateFilter = `&or=(published_at.gte.${encodedSince},and(published_at.is.null,created_at.gte.${encodedSince}))`;
+  const imageFilter = '&image_url=not.is.null&image_url=neq.';
 
   const collected: InbriefArticle[] = [];
   let offset = 0;
 
   while (offset < MAX_TODAY_ARTICLES) {
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${dateFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${dateFilter}${imageFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${BATCH_SIZE}&offset=${offset}`;
 
     const response = await fetch(endpoint, {
       headers: {
