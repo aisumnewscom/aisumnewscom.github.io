@@ -1,7 +1,10 @@
 import React, {Suspense} from 'react';
 import type {Metadata} from 'next';
 import StoryViewer from '@/components/StoryViewer';
-import {fetchArticleByIdForMetadata} from '@/lib/supabase';
+import {
+  MAX_STATIC_DYNAMIC_PARAMS,
+  fetchArticleByIdForMetadata,
+} from '@/lib/supabase';
 import {fetchAllArticlesForSitemap} from '@/lib/sitemap-xml';
 import {
   buildStoryNewsArticleJsonLd,
@@ -13,9 +16,9 @@ export async function generateStaticParams() {
     return [];
   }
   try {
-    const articles = await fetchAllArticlesForSitemap();
+    const articles = await fetchAllArticlesForSitemap(MAX_STATIC_DYNAMIC_PARAMS);
     if (articles.length > 0) {
-      return articles.map((article) => ({
+      return articles.slice(0, MAX_STATIC_DYNAMIC_PARAMS).map((article) => ({
         id: String(article.id),
       }));
     }

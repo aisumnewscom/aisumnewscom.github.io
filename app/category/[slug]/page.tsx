@@ -6,11 +6,17 @@ import {
   findCategoryBySlug,
   slugifyCategory,
 } from '@/lib/categories';
-import {fetchKnownCategories} from '@/lib/supabase';
+import {
+  MAX_STATIC_DYNAMIC_PARAMS,
+  fetchKnownCategories,
+} from '@/lib/supabase';
 
 export async function generateStaticParams() {
+  if (process.env.GITHUB_PAGES !== 'true') {
+    return [];
+  }
   const categories = await fetchKnownCategories();
-  return categories.map((category) => ({
+  return categories.slice(0, MAX_STATIC_DYNAMIC_PARAMS).map((category) => ({
     slug: slugifyCategory(category),
   }));
 }

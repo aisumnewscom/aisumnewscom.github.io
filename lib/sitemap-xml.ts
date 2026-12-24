@@ -86,13 +86,21 @@ export function toIsoDate(raw: string | null | undefined): string {
     : parsed.toISOString();
 }
 
-export async function fetchAllArticlesForSitemap(): Promise<InbriefArticle[]> {
+export async function fetchAllArticlesForSitemap(
+  maxItems?: number
+): Promise<InbriefArticle[]> {
+  const hasCap = typeof maxItems === 'number' && Number.isFinite(maxItems);
+  const safeMax = hasCap ? Math.max(0, Math.floor(maxItems)) : Infinity;
+  if (safeMax === 0) return [];
+
   const allArticles: InbriefArticle[] = [];
-  const pageSize = 1000;
+  const pageSize = hasCap ? Math.min(1000, safeMax) : 1000;
   let offset = 0;
 
-  while (true) {
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=id,source_url,publisher_name,original_title,title,body,image_url,published_at,category,created_at&order=published_at.desc.nullslast,created_at.desc&limit=${pageSize}&offset=${offset}`;
+  while (allArticles.length < safeMax) {
+    const remaining = safeMax - allArticles.length;
+    const limit = hasCap ? Math.min(pageSize, remaining) : pageSize;
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=id,source_url,publisher_name,original_title,title,body,image_url,published_at,category,created_at&order=published_at.desc.nullslast,created_at.desc&limit=${limit}&offset=${offset}`;
     const response = await fetch(endpoint, {
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
@@ -110,8 +118,8 @@ export async function fetchAllArticlesForSitemap(): Promise<InbriefArticle[]> {
       break;
     }
 
-    allArticles.push(...batch);
-    if (batch.length < pageSize) {
+    allArticles.push(...batch.slice(0, remaining));
+    if (batch.length < limit) {
       break;
     }
     offset += batch.length;

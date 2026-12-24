@@ -9,6 +9,7 @@ export const SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_tzRsj34yF1mgWhTzOKJLDD_c6vOL8xK';
 
 export const ARTICLES_PAGE_SIZE = 10;
+export const MAX_STATIC_DYNAMIC_PARAMS = 90;
 
 export interface InbriefArticle {
   id: number;
@@ -320,19 +321,27 @@ export async function fetchArticleByIdForMetadata(
   }
 }
 
-export async function fetchAllTranslatedArticlesForStaticParams(): Promise<
+export async function fetchAllTranslatedArticlesForStaticParams(
+  maxItems = MAX_STATIC_DYNAMIC_PARAMS
+): Promise<
   Array<{language_code: string; article_id: number; slug_title: string}>
 > {
+  const safeMax = Math.max(0, Math.min(maxItems, MAX_STATIC_DYNAMIC_PARAMS));
+  if (safeMax === 0) return [];
+
   const results: Array<{
     language_code: string;
     article_id: number;
     slug_title: string;
   }> = [];
-  const pageSize = 1000;
+  const seen = new Set<string>();
+  const pageSize = Math.min(1000, safeMax);
   let offset = 0;
 
-  while (true) {
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=article_id,language_code,title,inbrief_articles!inner(original_title,title)&order=translated_at.desc&limit=${pageSize}&offset=${offset}`;
+  while (results.length < safeMax) {
+    const remaining = safeMax - results.length;
+    const limit = Math.min(pageSize, remaining);
+    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=article_id,language_code,title,inbrief_articles!inner(original_title,title)&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`;
     const response = await fetch(endpoint, {
       headers: {
         apikey: SUPABASE_PUBLISHABLE_KEY,
@@ -349,8 +358,12 @@ export async function fetchAllTranslatedArticlesForStaticParams(): Promise<
     }>;
     if (!Array.isArray(rows) || rows.length === 0) break;
     for (const row of rows) {
+      if (results.length >= safeMax) break;
       const normalized = normalizeLanguageCode(row.language_code);
       if (!normalized) continue;
+      const dedupeKey = `${normalized}:${row.article_id}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
       results.push({
         language_code: normalized,
         article_id: row.article_id,
@@ -360,7 +373,7 @@ export async function fetchAllTranslatedArticlesForStaticParams(): Promise<
           row.title,
       });
     }
-    if (rows.length < pageSize) break;
+    if (rows.length < limit) break;
     offset += rows.length;
   }
 
