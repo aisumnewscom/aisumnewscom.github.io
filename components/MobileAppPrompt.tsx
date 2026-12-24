@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect, useState} from 'react';
+import {SITE_LOGO_PATH, getPublicAssetPath} from '@/lib/assets';
 
 const PACKAGE_NAME = 'com.narzary.inbrief';
 const ATTEMPT_KEY = 'inbrief-mobile-app-attempt';
@@ -91,9 +92,11 @@ export default function MobileAppPrompt() {
       className="fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-[#E6E1D6] bg-[#F8F6F1] p-4 text-[#181613] shadow-[0_16px_50px_rgba(24,22,19,0.25)] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA]"
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#B43B1B] text-lg font-bold text-white dark:bg-[#E05A36] dark:text-[#111110]">
-          in
-        </div>
+        <img
+          src={getPublicAssetPath(SITE_LOGO_PATH)}
+          alt="inbrief logo"
+          className="h-11 w-11 shrink-0 rounded-xl object-cover"
+        />
         <div className="min-w-0 flex-1">
           <h2 id="mobile-app-title" className="font-serif text-base font-semibold">
             Open in the inbrief app

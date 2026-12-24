@@ -78,7 +78,7 @@ export async function generateMetadata({
   const known = [...DEFAULT_CATEGORIES];
   const label = findCategoryBySlug(known, slug) ?? deslugifyFallback(slug);
   const baseUrl = resolveSitemapBaseUrl();
-  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const defaultOgImage = `${baseUrl}/inbrief_default_image.jpg`;
   const title = `${label} — inbrief (${info.name})`;
   const description = `Concise news summaries in ${info.name} (${info.nativeName}) under ${label} on inbrief.`;
 

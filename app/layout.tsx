@@ -5,15 +5,39 @@ import {ThemeProvider} from '@/components/ThemeProvider';
 import MobileAppPrompt from '@/components/MobileAppPrompt';
 
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
+import {DEFAULT_ARTICLE_IMAGE_PATH, getPublicAssetPath} from '@/lib/assets';
 
 const baseUrl = resolveSitemapBaseUrl();
-const defaultOgImage = `${baseUrl}/og-default.jpg`;
+const defaultOgImage = `${baseUrl}${DEFAULT_ARTICLE_IMAGE_PATH}`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(`${baseUrl}/`),
   title: 'inbrief — Concise News Summaries',
   description:
     'Short, verified news summaries across national, markets, health, environment, and culture with clean editorial typography.',
+  icons: {
+    icon: [
+      {url: getPublicAssetPath('/favicon.ico'), sizes: 'any'},
+      {
+        url: getPublicAssetPath('/favicon-32x32.png'),
+        sizes: '32x32',
+        type: 'image/png',
+      },
+      {
+        url: getPublicAssetPath('/favicon-16x16.png'),
+        sizes: '16x16',
+        type: 'image/png',
+      },
+    ],
+    shortcut: [getPublicAssetPath('/favicon.ico')],
+    apple: [
+      {
+        url: getPublicAssetPath('/apple-touch-icon.png'),
+        sizes: '180x180',
+        type: 'image/png',
+      },
+    ],
+  },
   openGraph: {
     siteName: 'inbrief',
     title: 'inbrief — Concise News Summaries',

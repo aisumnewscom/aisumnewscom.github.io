@@ -24,7 +24,7 @@ export async function generateMetadata({
   const {lang} = await params;
   const info = getLanguageInfo(lang);
   const baseUrl = resolveSitemapBaseUrl();
-  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const defaultOgImage = `${baseUrl}/inbrief_default_image.jpg`;
   const title = info ? `Story — inbrief (${info.name})` : 'Story — inbrief';
   const description = info
     ? `Read concise news stories translated into ${info.name} on inbrief.`

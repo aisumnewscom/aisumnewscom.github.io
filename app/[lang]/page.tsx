@@ -29,7 +29,7 @@ export async function generateMetadata({
   }
 
   const baseUrl = resolveSitemapBaseUrl();
-  const defaultOgImage = `${baseUrl}/og-default.jpg`;
+  const defaultOgImage = `${baseUrl}/inbrief_default_image.jpg`;
   const title = `inbrief (${info.name}) — ${info.nativeName} News Summaries`;
   const description = `Short, concise news summaries translated into ${info.name} (${info.nativeName}) across national, markets, health, environment, and culture.`;
 

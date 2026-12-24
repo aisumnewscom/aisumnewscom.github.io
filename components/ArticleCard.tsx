@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   ExternalLink,
   Loader2,
-  Newspaper,
   Share2,
 } from 'lucide-react';
 import {
@@ -17,6 +16,11 @@ import {
 } from '@/lib/supabase';
 import {buildStoryHref, slugifyCategory} from '@/lib/categories';
 import {buildLocalizedCategoryPath, getLanguageInfo} from '@/lib/languages';
+import {
+  DEFAULT_ARTICLE_IMAGE_PATH,
+  SITE_LOGO_PATH,
+  getPublicAssetPath,
+} from '@/lib/assets';
 
 interface ArticleCardProps {
   article: InbriefArticle;
@@ -54,6 +58,8 @@ export default function ArticleCard({
     resolvedLangCode
   );
   const hasImage = Boolean(article.image_url && !imageError);
+  const defaultArticleImage = getPublicAssetPath(DEFAULT_ARTICLE_IMAGE_PATH);
+  const siteLogo = getPublicAssetPath(SITE_LOGO_PATH);
 
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-xl border border-[#E6E1D6] bg-white transition-colors duration-200 hover:border-[#CFC8B8] dark:border-[#2B2925] dark:bg-[#1A1917] dark:hover:border-[#3E3A34]">
@@ -65,31 +71,16 @@ export default function ArticleCard({
           className="block w-full overflow-hidden bg-[#EDE8DD] text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B43B1B] dark:bg-[#23211E]"
         >
           <div className="relative aspect-[16/10] w-full overflow-hidden">
-            {hasImage ? (
-              <img
-                src={article.image_url!}
-                alt={article.title}
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                onError={() => setImageError(true)}
-                className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#EFECE4] to-[#E3DDD0] p-5 dark:from-[#23211E] dark:to-[#171614]">
-                <div className="flex items-center justify-between">
-                  <Newspaper
-                    className="h-5 w-5 text-[#B43B1B] dark:text-[#E05A36]"
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-medium text-[#5C574F] dark:text-[#A59F95]">
-                    {publisher}
-                  </span>
-                </div>
-                <p className="font-serif text-base font-medium leading-snug text-[#181613]/80 line-clamp-2 dark:text-[#F3F0EA]/80">
-                  {categoryName}
-                </p>
-              </div>
-            )}
+            <img
+              src={hasImage ? article.image_url! : defaultArticleImage}
+              alt={article.title}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onError={() => {
+                if (hasImage) setImageError(true);
+              }}
+              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+            />
           </div>
         </Link>
 
@@ -98,9 +89,12 @@ export default function ArticleCard({
           aria-label="inbrief edition stamp"
           className="pointer-events-none absolute right-4 -bottom-3.5 z-10 inline-flex items-center gap-1.5 rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1 shadow-xs dark:border-[#2B2925] dark:bg-[#1A1917]"
         >
-          <span className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#B43B1B] text-white dark:bg-[#E05A36]">
-            <Newspaper className="h-2.5 w-2.5" aria-hidden="true" />
-          </span>
+          <img
+            src={siteLogo}
+            alt=""
+            aria-hidden="true"
+            className="h-4 w-4 rounded-[3px] object-cover"
+          />
           <span className="font-serif text-xs font-bold tracking-tight text-[#181613] dark:text-[#F3F0EA]">
             inbrief
           </span>
