@@ -5,6 +5,7 @@ import StoryViewer from '@/components/StoryViewer';
 import {slugifyTitle} from '@/lib/categories';
 import {isSupportedLanguage} from '@/lib/languages';
 import {
+  MAX_STATIC_DYNAMIC_PARAMS,
   fetchAllTranslatedArticlesForStaticParams,
   fetchArticleByIdForMetadata,
 } from '@/lib/supabase';
@@ -18,9 +19,11 @@ export async function generateStaticParams() {
     return [];
   }
   try {
-    const items = await fetchAllTranslatedArticlesForStaticParams();
+    const items = await fetchAllTranslatedArticlesForStaticParams(
+      MAX_STATIC_DYNAMIC_PARAMS
+    );
     if (items.length > 0) {
-      return items.map((item) => ({
+      return items.slice(0, MAX_STATIC_DYNAMIC_PARAMS).map((item) => ({
         lang: item.language_code,
         id: String(item.article_id),
         slug: slugifyTitle(item.slug_title),

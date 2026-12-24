@@ -1,7 +1,10 @@
 import React, {Suspense} from 'react';
 import type {Metadata} from 'next';
 import StoryViewer from '@/components/StoryViewer';
-import {fetchArticleByIdForMetadata} from '@/lib/supabase';
+import {
+  MAX_STATIC_DYNAMIC_PARAMS,
+  fetchArticleByIdForMetadata,
+} from '@/lib/supabase';
 import {fetchAllArticlesForSitemap} from '@/lib/sitemap-xml';
 import {slugifyTitle} from '@/lib/categories';
 import {
@@ -14,22 +17,12 @@ export async function generateStaticParams() {
     return [];
   }
   try {
-    const articles = await fetchAllArticlesForSitemap();
+    const articles = await fetchAllArticlesForSitemap(MAX_STATIC_DYNAMIC_PARAMS);
     if (articles.length > 0) {
-      const paramsList: Array<{id: string; slug: string}> = [];
-      const seen = new Set<string>();
-      for (const article of articles) {
-        const primarySlug = slugifyTitle(article.original_title || article.title);
-        const titleSlug = slugifyTitle(article.title);
-        for (const slug of [primarySlug, titleSlug]) {
-          const key = `${article.id}:${slug}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            paramsList.push({id: String(article.id), slug});
-          }
-        }
-      }
-      return paramsList;
+      return articles.slice(0, MAX_STATIC_DYNAMIC_PARAMS).map((article) => ({
+        id: String(article.id),
+        slug: slugifyTitle(article.original_title || article.title),
+      }));
     }
   } catch {
     // Fallback below if offline during static build
