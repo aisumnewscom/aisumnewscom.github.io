@@ -18,7 +18,6 @@ import {
   ChevronUp,
   ExternalLink,
   Loader2,
-  Newspaper,
   RefreshCw,
   Share2,
 } from 'lucide-react';
@@ -58,6 +57,11 @@ import {
   buildLocalizedHomePath,
   getLanguageInfo,
 } from '@/lib/languages';
+import {
+  DEFAULT_ARTICLE_IMAGE_PATH,
+  SITE_LOGO_PATH,
+  getPublicAssetPath,
+} from '@/lib/assets';
 
 interface ShareModalState {
   article: InbriefArticle;
@@ -190,8 +194,7 @@ export default function StoryViewer({
         ? `${cleanedBody.slice(0, 197).trimEnd()}...`
         : cleanedBody || 'Concise news summary on inbrief.';
     const safeImg = getSafeExternalUrl(currentArticle.image_url);
-    const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
-    const defaultOgImg = `${window.location.origin}${basePath}/og-default.jpg`;
+    const defaultOgImg = `${window.location.origin}${getPublicAssetPath(DEFAULT_ARTICLE_IMAGE_PATH)}`;
     const resolvedOgImg = safeImg || defaultOgImg;
     const canonicalFullUrl = `${window.location.origin}${canonicalPath}`;
 
@@ -595,31 +598,28 @@ export default function StoryViewer({
                 >
                   {/* Upper Half on Mobile & Tablet (50dvh: Image + Title + Floating Controls + Middle-Right inbrief Stamp) */}
                   <div className="relative h-[50dvh] w-full shrink-0 bg-[#1B1916] lg:h-64 dark:bg-[#23211E]">
-                    {currentArticle.image_url && !failedImageIds[currentArticle.id] ? (
-                      <img
-                        src={currentArticle.image_url}
-                        alt={currentArticle.title}
-                        referrerPolicy="no-referrer"
-                        draggable={false}
-                        onError={() =>
+                    <img
+                      src={
+                        currentArticle.image_url && !failedImageIds[currentArticle.id]
+                          ? currentArticle.image_url
+                          : getPublicAssetPath(DEFAULT_ARTICLE_IMAGE_PATH)
+                      }
+                      alt={currentArticle.title}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      onError={() => {
+                        if (
+                          currentArticle.image_url &&
+                          !failedImageIds[currentArticle.id]
+                        ) {
                           setFailedImageIds((prev) => ({
                             ...prev,
                             [currentArticle.id]: true,
-                          }))
+                          }));
                         }
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#28241F] to-[#151311] p-6 pt-16 lg:from-[#EFECE4] lg:to-[#E3DDD0] lg:pt-6 dark:from-[#23211E] dark:to-[#171614]">
-                        <Newspaper
-                          className="h-6 w-6 text-[#E05A36] lg:text-[#B43B1B] dark:text-[#E05A36]"
-                          aria-hidden="true"
-                        />
-                        <p className="hidden font-serif text-lg font-medium text-[#181613]/80 lg:block dark:text-[#F3F0EA]/80">
-                          {currentArticle.category || 'Top Story'}
-                        </p>
-                      </div>
-                    )}
+                      }}
+                      className="h-full w-full object-cover"
+                    />
 
                     {/* Subtle top gradient scrim on mobile/tablet for overlaid navigation controls */}
                     <div
@@ -712,9 +712,12 @@ export default function StoryViewer({
                       aria-label="inbrief edition stamp"
                       className="pointer-events-none absolute right-5 -bottom-3.5 z-10 inline-flex items-center gap-1.5 rounded-md border border-[#E6E1D6] bg-white px-2.5 py-1 shadow-xs dark:border-[#2B2925] dark:bg-[#1A1917]"
                     >
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#B43B1B] text-white dark:bg-[#E05A36]">
-                        <Newspaper className="h-2.5 w-2.5" aria-hidden="true" />
-                      </span>
+                      <img
+                        src={getPublicAssetPath(SITE_LOGO_PATH)}
+                        alt=""
+                        aria-hidden="true"
+                        className="h-4 w-4 rounded-[3px] object-cover"
+                      />
                       <span className="font-serif text-xs font-bold tracking-tight text-[#181613] dark:text-[#F3F0EA]">
                         inbrief
                       </span>

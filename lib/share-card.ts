@@ -7,6 +7,11 @@ import {
 } from './supabase';
 import {slugifyTitle} from './categories';
 import {getLanguagePrefix} from './languages';
+import {
+  DEFAULT_ARTICLE_IMAGE_PATH,
+  SITE_LOGO_PATH,
+  getPublicAssetPath,
+} from './assets';
 
 export interface GeneratedShareAssets {
   blob: Blob;
@@ -305,10 +310,18 @@ export async function generateArticleShareImage(
   ctx.clip();
 
   const imageH = Math.round(cardH * 0.39);
-  const loadedImage =
+  const articleImage =
     preloadedImage !== undefined
       ? preloadedImage
       : (await loadArticleMedia(article.image_url, article.id)).image;
+  const loadedImage =
+    articleImage ||
+    (await loadImageFromSrc(getPublicAssetPath(DEFAULT_ARTICLE_IMAGE_PATH), false, 2000));
+  const logoImage = await loadImageFromSrc(
+    getPublicAssetPath(SITE_LOGO_PATH),
+    false,
+    1500
+  );
 
   if (loadedImage && loadedImage.width > 0 && loadedImage.height > 0) {
     const scale = Math.max(cardW / loadedImage.width, imageH / loadedImage.height);
@@ -374,12 +387,20 @@ export async function generateArticleShareImage(
 
   const markX = badgeX + 18;
   const markY = badgeY + 14;
-  drawRoundedRect(ctx, markX, markY, 28, 28, 6);
-  ctx.fillStyle = palette.accent;
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 17px Georgia, serif';
-  ctx.fillText('ib', markX + 6, markY + 20);
+  if (logoImage && logoImage.width > 0 && logoImage.height > 0) {
+    ctx.save();
+    drawRoundedRect(ctx, markX, markY, 28, 28, 6);
+    ctx.clip();
+    ctx.drawImage(logoImage, markX, markY, 28, 28);
+    ctx.restore();
+  } else {
+    drawRoundedRect(ctx, markX, markY, 28, 28, 6);
+    ctx.fillStyle = palette.accent;
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 17px Georgia, serif';
+    ctx.fillText('ib', markX + 6, markY + 20);
+  }
 
   ctx.fillStyle = palette.ink;
   ctx.font = '700 24px Georgia, serif';

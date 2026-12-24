@@ -5,7 +5,7 @@ import StoryViewer from '@/components/StoryViewer';
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
 
 const storyBaseUrl = resolveSitemapBaseUrl();
-const storyDefaultImage = `${storyBaseUrl}/og-default.jpg`;
+const storyDefaultImage = `${storyBaseUrl}/inbrief_default_image.jpg`;
 
 export const metadata: Metadata = {
   title: 'Story — inbrief',

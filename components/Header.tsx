@@ -11,6 +11,7 @@ import {
   getLanguageInfo,
 } from '@/lib/languages';
 import LanguageSettingsModal from './LanguageSettingsModal';
+import {SITE_LOGO_PATH, getPublicAssetPath} from '@/lib/assets';
 
 interface HeaderProps {
   activeCategory: string | null;
@@ -40,7 +41,7 @@ export default function Header({
     <>
       <header className="sticky top-0 z-30 border-b border-[#E6E1D6] bg-[#F8F6F1]/95 backdrop-blur-sm transition-colors duration-200 dark:border-[#2B2925] dark:bg-[#111110]/95">
         <div className="mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6 lg:px-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+          {/* Zone 1: Brand Logo & Wordmark */}
           <Link
             href={homeHref}
             onClick={(e) => {
@@ -49,8 +50,13 @@ export default function Header({
                 onSelectCategory(null);
               }
             }}
-            className="inline-flex items-baseline gap-2 font-serif text-2xl font-bold tracking-tight text-[#181613] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B43B1B] dark:text-[#F3F0EA]"
+            className="inline-flex items-center gap-2 font-serif text-2xl font-bold tracking-tight text-[#181613] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B43B1B] dark:text-[#F3F0EA]"
           >
+            <img
+              src={getPublicAssetPath(SITE_LOGO_PATH)}
+              alt="inbrief logo"
+              className="h-7 w-7 rounded-md object-cover shrink-0"
+            />
             <span>inbrief</span>
             {activeLang && (
               <span className="font-sans text-[11px] font-semibold uppercase tracking-wider text-[#B43B1B] dark:text-[#E05A36]">

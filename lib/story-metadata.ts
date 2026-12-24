@@ -23,7 +23,7 @@ export function buildMetaDescriptionFromBody(
 }
 
 export function getDefaultOgImageUrl(baseUrl: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}/og-default.jpg`;
+  return `${baseUrl.replace(/\/+$/, '')}/inbrief_default_image.jpg`;
 }
 
 async function resolveRuntimeBaseUrl(): Promise<string> {

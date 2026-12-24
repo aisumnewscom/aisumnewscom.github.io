@@ -13,6 +13,7 @@ import {useRouter} from 'next/navigation';
 import {MotionConfig, motion} from 'motion/react';
 import {AlertCircle, Loader2, RefreshCw, Search, X} from 'lucide-react';
 import Header from './Header';
+import {SITE_LOGO_PATH, getPublicAssetPath} from '@/lib/assets';
 import LanguageBar from './LanguageBar';
 import ArticleCard from './ArticleCard';
 import ShareModal from './ShareModal';
@@ -853,7 +854,12 @@ export default function NewsFeed({
         <footer className="border-t border-[#E6E1D6] bg-[#F3EFE6]/60 py-8 dark:border-[#2B2925] dark:bg-[#141312]">
           <div className="mx-auto max-w-[1240px] px-4 text-xs text-[#5C574F] sm:px-6 lg:px-8 dark:text-[#A59F95]">
             <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={getPublicAssetPath(SITE_LOGO_PATH)}
+                  alt="inbrief logo"
+                  className="h-5 w-5 rounded-[4px] object-cover shrink-0"
+                />
                 <span className="font-serif text-base font-bold text-[#181613] dark:text-[#F3F0EA]">
                   inbrief
                 </span>
