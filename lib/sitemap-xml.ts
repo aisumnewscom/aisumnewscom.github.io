@@ -203,5 +203,5 @@ export function buildStoryCanonicalUrl(
   baseUrl: string,
   article: Pick<InbriefArticle, 'id' | 'title' | 'original_title'>
 ): string {
-  return `${baseUrl}/story/${article.id}/${slugifyTitle(article.original_title || article.title)}/`;
+  return `${baseUrl.replace(/\/+$/, '')}/story/${article.id}/${slugifyTitle(article.original_title || article.title)}`;
 }
