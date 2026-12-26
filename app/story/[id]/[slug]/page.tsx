@@ -1,5 +1,6 @@
 import React, {Suspense} from 'react';
 import type {Metadata} from 'next';
+import {notFound} from 'next/navigation';
 import StoryViewer from '@/components/StoryViewer';
 import {
   MAX_STATIC_DYNAMIC_PARAMS,
@@ -49,7 +50,10 @@ export default async function StoryDetailPage({
   const article = Number.isFinite(numericId)
     ? await fetchArticleByIdForMetadata(numericId)
     : null;
-  const jsonLd = article ? buildStoryNewsArticleJsonLd(article) : null;
+  if (!article) {
+    notFound();
+  }
+  const jsonLd = buildStoryNewsArticleJsonLd(article);
 
   return (
     <>
