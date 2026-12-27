@@ -9,7 +9,7 @@ export const SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_tzRsj34yF1mgWhTzOKJLDD_c6vOL8xK';
 
 export const ARTICLES_PAGE_SIZE = 10;
-export const MAX_STATIC_DYNAMIC_PARAMS = 10000;
+export const MAX_STATIC_DYNAMIC_PARAMS = 1000000;
 
 export interface InbriefArticle {
   id: number;
