@@ -3,7 +3,6 @@ import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
 import StoryViewer from '@/components/StoryViewer';
 import {
-  SUPPORTED_LANGUAGES,
   getLanguageInfo,
   isSupportedLanguage,
 } from '@/lib/languages';
@@ -11,9 +10,11 @@ import {
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
 
 export function generateStaticParams() {
-  return SUPPORTED_LANGUAGES.map((lang) => ({
-    lang: lang.code,
-  }));
+  if (process.env.GITHUB_PAGES !== 'true') {
+    return [];
+  }
+  // Next.js `output: 'export'` requires at least one param for dynamic routes.
+  return [{lang: 'hi'}];
 }
 
 export async function generateMetadata({

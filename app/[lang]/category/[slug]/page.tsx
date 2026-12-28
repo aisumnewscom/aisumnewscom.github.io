@@ -5,62 +5,21 @@ import {
   DEFAULT_CATEGORIES,
   deslugifyFallback,
   findCategoryBySlug,
-  slugifyCategory,
 } from '@/lib/categories';
 import {
-  DEFAULT_SELECTED_LANGUAGES,
-  SUPPORTED_LANGUAGES,
   getLanguageInfo,
   isSupportedLanguage,
 } from '@/lib/languages';
-import {
-  MAX_STATIC_DYNAMIC_PARAMS,
-  fetchKnownCategories,
-} from '@/lib/supabase';
 
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
 
-export async function generateStaticParams() {
+export function generateStaticParams() {
   if (process.env.GITHUB_PAGES !== 'true') {
     return [];
   }
-
-  const categories = await fetchKnownCategories();
-  const params: Array<{lang: string; slug: string}> = [];
-  const seen = new Set<string>();
-  const defaultLangSet = new Set<string>(DEFAULT_SELECTED_LANGUAGES);
-
-  const orderedLanguages = [
-    ...SUPPORTED_LANGUAGES.filter((l) => defaultLangSet.has(l.code)),
-    ...SUPPORTED_LANGUAGES.filter((l) => !defaultLangSet.has(l.code)),
-  ];
-
-  // Prioritize default languages across default categories first, then fill up to MAX_STATIC_DYNAMIC_PARAMS (< 100)
-  for (const lang of orderedLanguages) {
-    for (const category of DEFAULT_CATEGORIES) {
-      if (params.length >= MAX_STATIC_DYNAMIC_PARAMS) return params;
-      const slug = slugifyCategory(category);
-      const key = `${lang.code}:${slug}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        params.push({lang: lang.code, slug});
-      }
-    }
-  }
-
-  for (const lang of orderedLanguages) {
-    for (const category of categories) {
-      if (params.length >= MAX_STATIC_DYNAMIC_PARAMS) return params;
-      const slug = slugifyCategory(category);
-      const key = `${lang.code}:${slug}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        params.push({lang: lang.code, slug});
-      }
-    }
-  }
-
-  return params;
+  // Next.js `output: 'export'` requires at least one param for dynamic routes.
+  // Real localized category URLs are handled dynamically by app/not-found.tsx.
+  return [{lang: 'hi', slug: 'national-india'}];
 }
 
 export async function generateMetadata({
