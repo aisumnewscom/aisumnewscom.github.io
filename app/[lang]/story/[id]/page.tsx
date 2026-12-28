@@ -3,34 +3,19 @@ import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
 import StoryViewer from '@/components/StoryViewer';
 import {isSupportedLanguage} from '@/lib/languages';
-import {
-  MAX_STATIC_DYNAMIC_PARAMS,
-  fetchAllTranslatedArticlesForStaticParams,
-  fetchArticleByIdForMetadata,
-} from '@/lib/supabase';
+import {fetchArticleByIdForMetadata} from '@/lib/supabase';
 import {
   buildStoryNewsArticleJsonLd,
   buildStoryPageMetadata,
 } from '@/lib/story-metadata';
 
-export async function generateStaticParams() {
+export function generateStaticParams() {
   if (process.env.GITHUB_PAGES !== 'true') {
     return [];
   }
-  try {
-    const items = await fetchAllTranslatedArticlesForStaticParams(
-      MAX_STATIC_DYNAMIC_PARAMS
-    );
-    if (items.length > 0) {
-      return items.slice(0, MAX_STATIC_DYNAMIC_PARAMS).map((item) => ({
-        lang: item.language_code,
-        id: String(item.article_id),
-      }));
-    }
-  } catch {
-    // Fallback below if offline during static build
-  }
-  return [{lang: 'hi', id: '1'}];
+  // Next.js `output: 'export'` requires at least one param for dynamic routes.
+  // Real localized story URLs are handled dynamically by app/not-found.tsx.
+  return [{lang: 'hi', id: '0'}];
 }
 
 export async function generateMetadata({
@@ -42,7 +27,14 @@ export async function generateMetadata({
   if (!isSupportedLanguage(lang)) {
     return {title: 'inbrief'};
   }
-  return buildStoryPageMetadata(Number(id), undefined, lang.toLowerCase());
+  const numericId = Number(id);
+  if (!Number.isFinite(numericId) || numericId <= 0) {
+    return {
+      title: 'inbrief',
+      robots: {index: false, follow: false},
+    };
+  }
+  return buildStoryPageMetadata(numericId, undefined, lang.toLowerCase());
 }
 
 export default async function LocalizedStoryByIdPage({
@@ -57,10 +49,11 @@ export default async function LocalizedStoryByIdPage({
 
   const normalizedLang = lang.toLowerCase();
   const numericId = Number(id);
-  let article = Number.isFinite(numericId)
+  const isValidId = Number.isFinite(numericId) && numericId > 0;
+  let article = isValidId
     ? await fetchArticleByIdForMetadata(numericId, normalizedLang)
     : null;
-  if (!article && Number.isFinite(numericId)) {
+  if (!article && isValidId) {
     article = await fetchArticleByIdForMetadata(numericId, null);
   }
   const jsonLd = article
@@ -87,7 +80,7 @@ export default async function LocalizedStoryByIdPage({
       >
         <StoryViewer
           langCode={normalizedLang}
-          initialArticleId={Number.isFinite(numericId) ? numericId : null}
+          initialArticleId={isValidId ? numericId : null}
         />
       </Suspense>
     </>
