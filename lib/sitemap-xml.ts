@@ -69,8 +69,12 @@ export function resolveSitemapBaseUrl(): string {
   return `https://inbrief.news${normalizedBasePath}`;
 }
 
+export const NEWS_SITEMAP_LIMIT = 900;
+export const NEWS_PUBLICATION_NAME = 'inbrief';
+
 export function escapeXml(value: string): string {
   return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -204,4 +208,56 @@ export function buildStoryCanonicalUrl(
   article: Pick<InbriefArticle, 'id' | 'title' | 'original_title'>
 ): string {
   return `${baseUrl.replace(/\/+$/, '')}/story/${article.id}/${slugifyTitle(article.original_title || article.title)}`;
+}
+
+export function buildNewsSitemapXml(
+  baseUrl: string,
+  articles: InbriefArticle[],
+  options?: {
+    publicationName?: string;
+    languageCode?: string;
+    limit?: number;
+  }
+): string {
+  const publicationName = options?.publicationName || NEWS_PUBLICATION_NAME;
+  const languageCode = (options?.languageCode || 'en').toLowerCase();
+  const maxEntries = Math.min(options?.limit ?? NEWS_SITEMAP_LIMIT, 1000);
+
+  const seenIds = new Set<number>();
+  const validEntries: string[] = [];
+
+  for (const article of articles) {
+    if (validEntries.length >= maxEntries) break;
+    if (!article || !Number.isFinite(article.id) || seenIds.has(article.id)) {
+      continue;
+    }
+
+    const title = (article.title || article.original_title || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!title) continue;
+
+    seenIds.add(article.id);
+    const loc = buildStoryCanonicalUrl(baseUrl, article);
+    const publicationDate = toIsoDate(article.published_at || article.created_at);
+
+    validEntries.push(`  <url>
+    <loc>${escapeXml(loc)}</loc>
+    <news:news>
+      <news:publication>
+        <news:name>${escapeXml(publicationName)}</news:name>
+        <news:language>${escapeXml(languageCode)}</news:language>
+      </news:publication>
+      <news:publication_date>${escapeXml(publicationDate)}</news:publication_date>
+      <news:title>${escapeXml(title)}</news:title>
+    </news:news>
+  </url>`);
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+${validEntries.join('\n')}
+</urlset>
+`;
 }

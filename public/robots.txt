@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://www.aisumnews.com/sitemap.xml
+Sitemap: https://www.aisumnews.com/newssitemap.xml
