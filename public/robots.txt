@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: /sitemap.xml
+Sitemap: https://www.aisumnews.com/sitemap.xml
+Sitemap: https://www.aisumnews.com/newssitemap.xml
