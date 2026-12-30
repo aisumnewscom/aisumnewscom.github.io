@@ -60,6 +60,7 @@ import {
   buildLocalizedHomePath,
   getLanguageInfo,
 } from '@/lib/languages';
+import {getClientAdSeed, pickRandomAdInterval} from '@/lib/ad-interval';
 import {
   DEFAULT_ARTICLE_IMAGE_PATH,
   SITE_LOGO_PATH,
@@ -77,7 +78,45 @@ interface StoryViewerProps {
   langCode?: string | null;
 }
 
+type StoryDeckItem =
+  | {type: 'story'; key: string; article: InbriefArticle; storyNumber: number}
+  | {type: 'ad'; key: string; slotIndex: number};
+
+const emptySubscribe = () => () => {};
 const DRAG_THRESHOLD_PX = 64;
+
+function buildStoryDeckWithAds(
+  articles: InbriefArticle[],
+  adSeed: number
+): StoryDeckItem[] {
+  const result: StoryDeckItem[] = [];
+  let storiesSinceLastAd = 0;
+  let adSlotIndex = 0;
+  let nextAdGap = adSeed > 0 ? pickRandomAdInterval(adSeed, adSlotIndex) : 3;
+
+  articles.forEach((article, idx) => {
+    result.push({
+      type: 'story',
+      key: `story-${article.id}`,
+      article,
+      storyNumber: idx + 1,
+    });
+    storiesSinceLastAd += 1;
+
+    if (adSeed > 0 && storiesSinceLastAd >= nextAdGap) {
+      result.push({
+        type: 'ad',
+        key: `story-ad-${adSlotIndex}`,
+        slotIndex: adSlotIndex,
+      });
+      storiesSinceLastAd = 0;
+      adSlotIndex += 1;
+      nextAdGap = pickRandomAdInterval(adSeed, adSlotIndex);
+    }
+  });
+
+  return result;
+}
 
 export default function StoryViewer({
   initialArticleId = null,
@@ -91,6 +130,7 @@ export default function StoryViewer({
   const activeLang = getLanguageInfo(langCode);
   const resolvedLangCode = activeLang?.code ?? null;
   const textDir = activeLang?.dir ?? 'ltr';
+  const adSeed = useSyncExternalStore(emptySubscribe, getClientAdSeed, () => 0);
 
   const subscribeForLang = useCallback(
     (listener: () => void) => subscribeArticleStore(listener, resolvedLangCode),
@@ -121,7 +161,11 @@ export default function StoryViewer({
     return Number.isFinite(parsed) ? parsed : null;
   }, [initialArticleId, queryIdParam]);
 
-  const [activeId, setActiveId] = useState<number | null>(resolvedInitialId);
+  const routeKey = `${resolvedLangCode ?? 'en'}::${categorySlugParam ?? ''}::${resolvedInitialId ?? ''}`;
+  const [activeSelection, setActiveSelection] = useState<{
+    routeKey: string;
+    itemKey: string;
+  } | null>(null);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -170,17 +214,28 @@ export default function StoryViewer({
     return filtered.length > 0 ? filtered : articles;
   }, [articles, categorySlugParam]);
 
+  const deckItems = useMemo(() => {
+    return buildStoryDeckWithAds(deckArticles, adSeed);
+  }, [deckArticles, adSeed]);
+
   const currentIndex = useMemo(() => {
-    if (deckArticles.length === 0) return -1;
-    if (activeId !== null) {
-      const idx = deckArticles.findIndex((a) => a.id === activeId);
+    if (deckItems.length === 0) return -1;
+    if (activeSelection && activeSelection.routeKey === routeKey) {
+      const idx = deckItems.findIndex((item) => item.key === activeSelection.itemKey);
+      if (idx !== -1) return idx;
+    }
+    if (resolvedInitialId !== null) {
+      const idx = deckItems.findIndex(
+        (item) => item.type === 'story' && item.article.id === resolvedInitialId
+      );
       if (idx !== -1) return idx;
     }
     return 0;
-  }, [deckArticles, activeId]);
+  }, [deckItems, activeSelection, routeKey, resolvedInitialId]);
 
+  const currentItem = currentIndex >= 0 ? deckItems[currentIndex] : null;
   const currentArticle =
-    currentIndex >= 0 ? deckArticles[currentIndex] : null;
+    currentItem?.type === 'story' ? currentItem.article : null;
 
   // Keep browser URL, document title, and OpenGraph / Twitter meta tags synced to the active story
   useEffect(() => {
@@ -294,15 +349,15 @@ export default function StoryViewer({
 
   // Background-fetch next 10 articles when reaching the end of currently loaded stories
   useEffect(() => {
-    if (loadingInitial || loadingMore || !canFetchMore || deckArticles.length === 0) {
+    if (loadingInitial || loadingMore || !canFetchMore || deckItems.length === 0) {
       return;
     }
-    if (currentIndex >= deckArticles.length - 1) {
+    if (currentIndex >= deckItems.length - 2) {
       fetchNextArticlesBatch(categoryFilterForBatch, resolvedLangCode);
     }
   }, [
     currentIndex,
-    deckArticles.length,
+    deckItems.length,
     canFetchMore,
     loadingInitial,
     loadingMore,
@@ -316,16 +371,16 @@ export default function StoryViewer({
 
   const navigateToIndex = useCallback(
     (nextIndex: number) => {
-      if (nextIndex < 0 || nextIndex >= deckArticles.length) return;
-      const target = deckArticles[nextIndex];
+      if (nextIndex < 0 || nextIndex >= deckItems.length) return;
+      const target = deckItems[nextIndex];
       setDirection(nextIndex >= currentIndex ? 1 : -1);
-      setActiveId(target.id);
+      setActiveSelection({routeKey, itemKey: target.key});
 
-      if (typeof window !== 'undefined') {
-        window.history.replaceState(null, '', buildBrowserStoryUrl(target));
+      if (target.type === 'story' && typeof window !== 'undefined') {
+        window.history.replaceState(null, '', buildBrowserStoryUrl(target.article));
       }
     },
-    [deckArticles, currentIndex, buildBrowserStoryUrl]
+    [deckItems, currentIndex, routeKey, buildBrowserStoryUrl]
   );
 
   const goPrev = useCallback(() => {
@@ -335,10 +390,10 @@ export default function StoryViewer({
   }, [currentIndex, navigateToIndex]);
 
   const goNext = useCallback(() => {
-    if (currentIndex >= 0 && currentIndex < deckArticles.length - 1) {
+    if (currentIndex >= 0 && currentIndex < deckItems.length - 1) {
       navigateToIndex(currentIndex + 1);
     }
-  }, [currentIndex, deckArticles.length, navigateToIndex]);
+  }, [currentIndex, deckItems.length, navigateToIndex]);
 
   // Keyboard navigation (ArrowUp / ArrowDown / Escape)
   useEffect(() => {
@@ -359,7 +414,7 @@ export default function StoryViewer({
   }, [goNext, goPrev, router, backHref, shareModal]);
 
   const hasPrev = currentIndex > 0;
-  const hasNext = currentIndex >= 0 && currentIndex < deckArticles.length - 1;
+  const hasNext = currentIndex >= 0 && currentIndex < deckItems.length - 1;
 
   // Vertical click-and-drag (mouse & touch) on the story card
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
@@ -487,11 +542,15 @@ export default function StoryViewer({
 
               <div className="flex items-center gap-2 text-xs text-[#5C574F] dark:text-[#A59F95]">
                 <span>Drag or click up/down</span>
-                {deckArticles.length > 0 && currentIndex >= 0 && (
+                {currentItem?.type === 'story' && deckArticles.length > 0 ? (
                   <span className="px-1 font-medium text-[#181613] tabular-nums dark:text-[#F3F0EA]">
-                    {currentIndex + 1} / {deckArticles.length}
+                    {currentItem.storyNumber} / {deckArticles.length}
                   </span>
-                )}
+                ) : currentItem?.type === 'ad' ? (
+                  <span className="px-1 font-medium text-[#B43B1B] dark:text-[#E05A36]">
+                    Sponsored
+                  </span>
+                ) : null}
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -524,6 +583,7 @@ export default function StoryViewer({
             <SponsoredAdSlot
               placement="sidebar"
               variant="sidebar"
+              slotIndex={0}
               ariaLabel="Left sidebar advertisement"
             />
           </div>
@@ -582,8 +642,92 @@ export default function StoryViewer({
               </div>
             )}
 
+            {/* Active In-Stream Story Ad Card */}
+            {currentItem?.type === 'ad' && (
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={currentItem.key}
+                  initial={{opacity: 0.72, y: direction * 24}}
+                  animate={{
+                    opacity: 1,
+                    y: dragOffsetY,
+                  }}
+                  exit={{opacity: 0.72, y: direction * -24}}
+                  transition={
+                    isDragging
+                      ? {duration: 0}
+                      : {duration: 0.18, ease: [0.16, 1, 0.3, 1]}
+                  }
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={finishPointerDrag}
+                  onPointerCancel={finishPointerDrag}
+                  className="relative flex min-h-[100dvh] cursor-grab touch-pan-x flex-col bg-white select-none active:cursor-grabbing lg:min-h-[580px] lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#E6E1D6] dark:bg-[#1A1917] dark:lg:border-[#2B2925]"
+                >
+                  {/* Mobile & Tablet Floating Back Button */}
+                  <Link
+                    href={backHref}
+                    aria-label={`Back to ${backLabel}`}
+                    className="absolute top-3 left-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white lg:hidden"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+
+                  {/* Mobile & Tablet Floating Up/Down Story Navigation */}
+                  <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 lg:hidden">
+                    <button
+                      type="button"
+                      onClick={goPrev}
+                      disabled={!hasPrev}
+                      aria-label="Previous story"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/75 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white"
+                    >
+                      <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={goNext}
+                      disabled={!hasNext}
+                      aria-label="Next story"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs transition-colors hover:bg-black/75 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white"
+                    >
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <SponsoredAdSlot
+                    placement="feed_card"
+                    variant="story"
+                    slotIndex={currentItem.slotIndex}
+                    adClient="ca-pub-0175657744917151"
+                    adSlot="8597992858"
+                    adFormat="auto"
+                    ariaLabel="Sponsored story card"
+                  />
+
+                  <footer className="mt-auto shrink-0 border-t border-[#ECE7DD] bg-[#F8F6F1]/80 px-5 py-3 sm:px-8 dark:border-[#2B2925] dark:bg-[#141312]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-[#5C574F] dark:text-[#A59F95]">
+                        Sponsored · Swipe or continue to next story
+                      </span>
+                      {hasNext && (
+                        <button
+                          type="button"
+                          onClick={goNext}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E6E1D6] bg-white px-3 py-1 text-xs font-medium text-[#181613] transition-colors hover:border-[#CFC8B8] hover:bg-[#EFEBE2] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA]"
+                        >
+                          <span>Next story</span>
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </footer>
+                </motion.div>
+              </AnimatePresence>
+            )}
+
             {/* Active Story Card */}
-            {currentArticle && (
+            {currentItem?.type === 'story' && currentArticle && (
               <AnimatePresence mode="wait" initial={false}>
                 <motion.article
                   key={currentArticle.id}
@@ -869,6 +1013,7 @@ export default function StoryViewer({
             <SponsoredAdSlot
               placement="sidebar"
               variant="sidebar"
+              slotIndex={1}
               ariaLabel="Right sidebar advertisement"
             />
           </div>

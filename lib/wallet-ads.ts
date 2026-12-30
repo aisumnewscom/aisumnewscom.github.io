@@ -5,6 +5,7 @@ export const TRANSLATION_REWARD_PAISE = 50; // ₹0.50
 export const REFERRAL_REWARD_PAISE = 100; // ₹1.00
 export const MAX_REFERRALS_PER_USER = 1000;
 export const AD_COST_PER_IMPRESSION_PAISE = 10; // ₹1.00 for 10 impressions
+export const AD_COST_PER_CLICK_PAISE = 500; // ₹5.00 per valid click
 export const MIN_AD_CREATE_BALANCE_PAISE = 10000; // ₹100.00 required to create an ad
 export const MIN_AD_DISPLAY_BALANCE_PAISE = 1000; // ₹10.00 minimum to keep ads displaying
 export const TOPUP_PRESETS_RUPEES = [100, 1000, 10000] as const;
@@ -124,6 +125,7 @@ export interface InbriefAdRow {
   clicks_total: number;
   clicks_mobile: number;
   clicks_desktop: number;
+  clicks_invalid?: number;
   review_note: string | null;
   revoke_reason: string | null;
   reviewed_at: string | null;
@@ -148,6 +150,7 @@ export interface AdDailyAnalyticsRow {
   desktop: number;
   total: number;
   clicks: number;
+  invalidClicks: number;
   spendPaise: number;
 }
 
@@ -471,6 +474,7 @@ export async function createAdCard(params: {
     p_policy_accepted: params.policyAccepted,
   });
   if (error) throw error;
+  invalidatePublicAdCache();
   return data as InbriefAdRow;
 }
 
@@ -484,6 +488,7 @@ export async function setMyAdPaused(
     p_paused: paused,
   });
   if (error) throw error;
+  invalidatePublicAdCache();
   return data as InbriefAdRow;
 }
 
@@ -492,22 +497,33 @@ export async function fetchAdDailyAnalytics(
 ): Promise<AdDailyAnalyticsRow[]> {
   const client = getSupabaseBrowserClient();
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const [impRes, clkRes] = await Promise.all([
-    client
-      .from('inbrief_ad_impressions')
-      .select('device_type,cost_paise,created_at')
-      .eq('ad_id', adId)
-      .gte('created_at', since)
-      .order('created_at', {ascending: false})
-      .limit(5000),
-    client
+  const impPromise = client
+    .from('inbrief_ad_impressions')
+    .select('device_type,cost_paise,created_at')
+    .eq('ad_id', adId)
+    .gte('created_at', since)
+    .order('created_at', {ascending: false})
+    .limit(5000);
+
+  let clkRes = await client
+    .from('inbrief_ad_clicks')
+    .select('device_type,is_valid,cost_paise,created_at')
+    .eq('ad_id', adId)
+    .gte('created_at', since)
+    .order('created_at', {ascending: false})
+    .limit(2000);
+
+  if (clkRes.error && clkRes.error.message?.includes('is_valid')) {
+    clkRes = (await client
       .from('inbrief_ad_clicks')
       .select('device_type,created_at')
       .eq('ad_id', adId)
       .gte('created_at', since)
       .order('created_at', {ascending: false})
-      .limit(2000),
-  ]);
+      .limit(2000)) as typeof clkRes;
+  }
+
+  const impRes = await impPromise;
 
   if (impRes.error) throw impRes.error;
   if (clkRes.error) throw clkRes.error;
@@ -522,6 +538,7 @@ export async function fetchAdDailyAnalytics(
       desktop: 0,
       total: 0,
       clicks: 0,
+      invalidClicks: 0,
       spendPaise: 0,
     };
     map.set(date, row);
@@ -541,9 +558,19 @@ export async function fetchAdDailyAnalytics(
     bucket.spendPaise += Number(row.cost_paise || 10);
   }
 
-  for (const row of (clkRes.data || []) as Array<{created_at: string}>) {
+  for (const row of (clkRes.data || []) as Array<{
+    created_at: string;
+    is_valid?: boolean | null;
+    cost_paise?: number | null;
+  }>) {
     const day = row.created_at.slice(0, 10);
-    ensure(day).clicks += 1;
+    const bucket = ensure(day);
+    if (row.is_valid === false) {
+      bucket.invalidClicks += 1;
+    } else {
+      bucket.clicks += 1;
+      bucket.spendPaise += Number(row.cost_paise || 0);
+    }
   }
 
   return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
@@ -597,6 +624,7 @@ export async function adminReviewAd(params: {
     p_note: params.note || null,
   });
   if (error) throw error;
+  invalidatePublicAdCache();
   return data as InbriefAdRow;
 }
 
@@ -624,18 +652,35 @@ export async function adminReviewTopup(params: {
   const {data, error} = await client.rpc('inbrief_admin_review_topup', {
     p_topup_id: params.topupId,
     p_decision: params.decision,
-    p_note: params.note || null,
+    p_review_note: params.note || null,
   });
   if (error) throw error;
+  invalidatePublicAdCache();
   return data as WalletTopupRow;
 }
 
 // Public delivery & impression tracking
 let adsSchemaAvailable: 'unknown' | 'yes' | 'no' = 'unknown';
 
+const adPoolCache: Partial<
+  Record<'feed_card' | 'sidebar', {ts: number; items: PublicAdCreative[]}>
+> = {};
+const adPoolInflight: Partial<
+  Record<'feed_card' | 'sidebar', Promise<PublicAdCreative[]>>
+> = {};
+const POPULATED_CACHE_TTL_MS = 15_000;
+const EMPTY_CACHE_TTL_MS = 3_000;
+
+export function invalidatePublicAdCache(): void {
+  delete adPoolCache.feed_card;
+  delete adPoolCache.sidebar;
+  delete adPoolInflight.feed_card;
+  delete adPoolInflight.sidebar;
+}
+
 export async function fetchActivePublicAds(
   placement: 'feed_card' | 'sidebar',
-  limit = 4
+  limit = 10
 ): Promise<PublicAdCreative[]> {
   if (adsSchemaAvailable === 'no') return [];
   try {
@@ -657,6 +702,39 @@ export async function fetchActivePublicAds(
   }
 }
 
+export async function getCachedPublicAdsPool(
+  placement: 'feed_card' | 'sidebar',
+  limit = 10
+): Promise<PublicAdCreative[]> {
+  const now = Date.now();
+  const cached = adPoolCache[placement];
+  if (cached) {
+    const ttl = cached.items.length > 0 ? POPULATED_CACHE_TTL_MS : EMPTY_CACHE_TTL_MS;
+    if (now - cached.ts < ttl) {
+      return cached.items;
+    }
+  }
+
+  const existingInflight = adPoolInflight[placement];
+  if (existingInflight) {
+    return existingInflight;
+  }
+
+  const promise = fetchActivePublicAds(placement, limit)
+    .then((items) => {
+      adPoolCache[placement] = {ts: Date.now(), items};
+      return items;
+    })
+    .finally(() => {
+      if (adPoolInflight[placement] === promise) {
+        delete adPoolInflight[placement];
+      }
+    });
+
+  adPoolInflight[placement] = promise;
+  return promise;
+}
+
 export async function recordPublicAdImpression(params: {
   adId: number;
   placement: 'feed_card' | 'sidebar';
@@ -676,20 +754,75 @@ export async function recordPublicAdImpression(params: {
   }
 }
 
+const AD_VISITOR_STORAGE_KEY = 'inbrief-ad-vid';
+
+function getOrCreateAdVisitorId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const existing = window.localStorage.getItem(AD_VISITOR_STORAGE_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(AD_VISITOR_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return '';
+  }
+}
+
 export async function recordPublicAdClick(params: {
   adId: number;
   placement: 'feed_card' | 'sidebar';
   sessionKey: string;
+  dwellMs?: number;
+  isTrusted?: boolean;
 }): Promise<void> {
   if (adsSchemaAvailable === 'no') return;
   try {
-    const client = getSupabaseBrowserClient();
-    await client.rpc('inbrief_record_ad_click', {
-      p_ad_id: params.adId,
-      p_device_type: detectDeviceType(),
-      p_placement: params.placement,
-      p_session_key: params.sessionKey,
+    let accessToken: string | null = null;
+    try {
+      const client = getSupabaseBrowserClient();
+      const {data} = await client.auth.getSession();
+      accessToken = data.session?.access_token ?? null;
+    } catch {
+      accessToken = null;
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+
+    const res = await fetch('/api/ads/click', {
+      method: 'POST',
+      headers,
+      keepalive: true,
+      body: JSON.stringify({
+        adId: params.adId,
+        placement: params.placement,
+        deviceType: detectDeviceType(),
+        sessionKey: params.sessionKey,
+        clientVisitorId: getOrCreateAdVisitorId(),
+        dwellMs: params.dwellMs,
+        isTrusted: params.isTrusted ?? true,
+      }),
     });
+
+    if (res.ok) {
+      const json = (await res.json().catch(() => null)) as {
+        result?: {low_balance_stopped?: boolean; reason?: string | null} | null;
+      } | null;
+      if (
+        json?.result?.low_balance_stopped ||
+        json?.result?.reason === 'low_balance'
+      ) {
+        invalidatePublicAdCache();
+      }
+    }
   } catch {
     // Non-fatal
   }

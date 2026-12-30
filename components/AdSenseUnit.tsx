@@ -13,7 +13,9 @@ interface AdSenseUnitProps {
   adClient?: string;
   adSlot?: string;
   adFormat?: 'vertical' | 'auto' | 'horizontal' | 'rectangle';
-  variant?: 'sidebar' | 'card';
+  variant?: 'sidebar' | 'card' | 'story';
+  forceDefaultHouseAd?: boolean;
+  defaultSlotIndex?: number;
   className?: string;
   ariaLabel?: string;
 }
@@ -43,12 +45,15 @@ const FALLBACK_ADS: FallbackAdTarget[] = [
 const emptySubscribe = () => () => {};
 const AD_LOAD_TIMEOUT_MS = 2500;
 const STRICT_MODE_SETTLE_MS = 120;
+let defaultAdRoundRobin = 0;
 
 export default function AdSenseUnit({
   adClient = 'ca-pub-0175657744917151',
   adSlot = '6052700503',
   adFormat = 'vertical',
   variant = 'sidebar',
+  forceDefaultHouseAd = false,
+  defaultSlotIndex,
   className = '',
   ariaLabel = 'Advertisement',
 }: AdSenseUnitProps) {
@@ -60,7 +65,13 @@ export default function AdSenseUnit({
   const [slotState, setSlotState] = useState<{
     status: 'pending' | 'filled' | 'fallback';
     fallbackIndex: number;
-  }>({status: 'pending', fallbackIndex: 0});
+  }>(() => ({
+    status: forceDefaultHouseAd ? 'fallback' : 'pending',
+    fallbackIndex:
+      typeof defaultSlotIndex === 'number'
+        ? Math.abs(defaultSlotIndex) % FALLBACK_ADS.length
+        : defaultAdRoundRobin++ % FALLBACK_ADS.length,
+  }));
 
   useEffect(() => {
     if (!mounted) return;
@@ -267,25 +278,38 @@ export default function AdSenseUnit({
   const fallback = FALLBACK_ADS[slotState.fallbackIndex] ?? FALLBACK_ADS[0];
 
   const isCard = variant === 'card';
+  const isStory = variant === 'story';
 
   return (
     <aside
       ref={asideRef}
       aria-label={ariaLabel}
       className={
-        isCard
-          ? `flex h-full min-h-[300px] w-full flex-col overflow-hidden rounded-xl border border-[#E6E1D6] bg-white dark:border-[#2B2925] dark:bg-[#1A1917] ${className}`
-          : `min-h-[600px] w-full overflow-hidden ${className}`
+        isStory
+          ? `flex min-h-[540px] w-full flex-1 flex-col overflow-hidden bg-white dark:bg-[#1A1917] ${className}`
+          : isCard
+            ? `flex h-full min-h-[300px] w-full flex-col overflow-hidden rounded-xl border border-[#E6E1D6] bg-white dark:border-[#2B2925] dark:bg-[#1A1917] ${className}`
+            : `min-h-[600px] w-full overflow-hidden ${className}`
       }
     >
       {mounted && isContainerVisible && slotState.status !== 'fallback' && (
-        <div className={isCard ? 'flex w-full flex-1' : 'block w-full'}>
+        <div
+          className={
+            isStory
+              ? 'flex w-full flex-1 items-center justify-center px-5 pt-16 pb-6 lg:pt-6'
+              : isCard
+                ? 'flex w-full flex-1'
+                : 'block w-full'
+          }
+        >
           <ins
             ref={insRef}
             className={
-              isCard
-                ? 'adsbygoogle block min-h-[280px] w-full flex-1'
-                : 'adsbygoogle block min-h-[600px] w-full'
+              isStory
+                ? 'adsbygoogle block min-h-[420px] w-full flex-1'
+                : isCard
+                  ? 'adsbygoogle block min-h-[280px] w-full flex-1'
+                  : 'adsbygoogle block min-h-[600px] w-full'
             }
             style={{display: 'block'}}
             data-ad-client={adClient}
@@ -302,9 +326,11 @@ export default function AdSenseUnit({
           target="_blank"
           rel="noopener noreferrer"
           className={
-            isCard
-              ? 'group flex h-full min-h-[300px] w-full flex-col justify-between p-5 text-left transition-colors duration-200 hover:bg-[#FAF8F3] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B43B1B] dark:hover:bg-[#201E1B] dark:focus-visible:outline-[#E05A36]'
-              : 'group flex min-h-[600px] w-full flex-col justify-between rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors duration-200 hover:border-[#B43B1B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:hover:border-[#E05A36]'
+            isStory
+              ? 'group flex h-full min-h-[540px] w-full flex-1 flex-col justify-between px-6 pt-16 pb-6 text-left transition-colors duration-200 hover:bg-[#FAF8F3] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B43B1B] sm:px-8 lg:pt-6 dark:hover:bg-[#201E1B] dark:focus-visible:outline-[#E05A36]'
+              : isCard
+                ? 'group flex h-full min-h-[300px] w-full flex-col justify-between p-5 text-left transition-colors duration-200 hover:bg-[#FAF8F3] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B43B1B] dark:hover:bg-[#201E1B] dark:focus-visible:outline-[#E05A36]'
+                : 'group flex min-h-[600px] w-full flex-col justify-between rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors duration-200 hover:border-[#B43B1B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:hover:border-[#E05A36]'
           }
         >
           <div>

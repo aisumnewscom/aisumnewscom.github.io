@@ -36,7 +36,7 @@ const TX_LABELS: Record<WalletTransactionRow['tx_type'], string> = {
   translation_reward: 'Translation reward',
   referral_reward: 'Referral bonus',
   topup_credit: 'Prepaid top-up',
-  ad_spend: 'Ad impressions',
+  ad_spend: 'Ad spend',
   admin_adjustment: 'Adjustment',
   refund: 'Refund',
 };
@@ -237,7 +237,7 @@ export default function WalletClient() {
                   <span className="font-medium text-[#181613] tabular-nums dark:text-[#F3F0EA]">
                     {formatInrFromPaise(REFERRAL_REWARD_PAISE)}
                   </span>{' '}
-                  · Spendable on inbrief ads (₹1.00 / 10 impressions · min ₹100 to create, stops below ₹10)
+                  · Spendable on inbrief ads (₹1.00 / 10 impressions &amp; ₹5.00 / valid click · min ₹100 to create, stops below ₹10)
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -704,7 +704,7 @@ export default function WalletClient() {
               {transactions.length === 0 ? (
                 <p className="px-5 py-6 text-xs text-[#5C574F] dark:text-[#A59F95]">
                   No wallet transactions recorded yet. Approved translations,
-                  referrals, confirmed top-ups, and daily ad impression charges
+                  referrals, confirmed top-ups, and daily ad impression/click charges
                   appear here.
                 </p>
               ) : (

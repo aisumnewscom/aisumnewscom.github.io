@@ -469,9 +469,10 @@ export default function AdvertisingClient() {
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
               Create portrait image + text, full-screen portrait, or clean
-              text-only ad cards for ₹1.00 per 10 impressions. Track live mobile
-              and desktop impressions for each card and pay using your wallet
-              balance or rewards.
+              text-only ad cards for ₹1.00 per 10 impressions and ₹5.00 per
+              valid link click (invalid &amp; repeat clicks are filtered at ₹0).
+              Track live mobile and desktop impressions for each card and pay
+              using your wallet balance or rewards.
             </p>
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
               <Link
@@ -498,8 +499,11 @@ export default function AdvertisingClient() {
                   Advertising Dashboard
                 </h1>
                 <p className="mt-1.5 text-xs text-[#5C574F] dark:text-[#A59F95]">
-                  Rate: <span className="font-medium text-[#181613] dark:text-[#F3F0EA]">₹1.00 per 10 impressions</span>{' '}
-                  · Min ₹100.00 balance to create · Ads stop below ₹10.00 · Portrait &amp; text-only formats
+                  Rate:{' '}
+                  <span className="font-medium text-[#181613] dark:text-[#F3F0EA]">
+                    ₹1.00 / 10 impressions · ₹5.00 / valid click
+                  </span>{' '}
+                  · False &amp; repeat clicks filtered (₹0) · Min ₹100.00 to create, stops below ₹10.00
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -653,7 +657,8 @@ export default function AdvertisingClient() {
                     <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[#5C574F] dark:text-[#A59F95]">
                       Create a portrait image + text card, full-screen portrait
                       creative, or clean text-only card. Approved ads run across
-                      mobile and desktop feeds at ₹1.00 per 10 impressions.
+                      mobile and desktop feeds at ₹1.00 per 10 impressions and
+                      ₹5.00 per verified link click.
                     </p>
                     <button
                       type="button"
@@ -751,9 +756,14 @@ export default function AdvertisingClient() {
                                   <span>
                                     <strong>{ad.clicks_total}</strong>{' '}
                                     <span className="text-[#5C574F] dark:text-[#A59F95]">
-                                      clicks ({ctr}%)
+                                      valid clicks ({ctr}%)
                                     </span>
                                   </span>
+                                  {Number(ad.clicks_invalid || 0) > 0 && (
+                                    <span className="text-[#5C574F] dark:text-[#A59F95]">
+                                      <strong>{ad.clicks_invalid}</strong> filtered (₹0)
+                                    </span>
+                                  )}
                                   <span>
                                     <strong>{formatInrFromPaise(ad.spent_paise)}</strong>
                                     {ad.budget_paise
@@ -866,6 +876,22 @@ export default function AdvertisingClient() {
                               </div>
                               <div className="rounded-lg bg-[#FAF8F4] p-3 dark:bg-[#111110]">
                                 <p className="text-[11px] text-[#5C574F] dark:text-[#A59F95]">
+                                  Valid clicks (₹5/click)
+                                </p>
+                                <p className="mt-0.5 font-serif text-xl font-semibold tabular-nums">
+                                  {selectedAd.clicks_total.toLocaleString('en-IN')}
+                                </p>
+                              </div>
+                              <div className="rounded-lg bg-[#FAF8F4] p-3 dark:bg-[#111110]">
+                                <p className="text-[11px] text-[#5C574F] dark:text-[#A59F95]">
+                                  Invalid clicks blocked (₹0)
+                                </p>
+                                <p className="mt-0.5 font-serif text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                                  {Number(selectedAd.clicks_invalid || 0).toLocaleString('en-IN')}
+                                </p>
+                              </div>
+                              <div className="rounded-lg bg-[#FAF8F4] p-3 dark:bg-[#111110]">
+                                <p className="text-[11px] text-[#5C574F] dark:text-[#A59F95]">
                                   Spend
                                 </p>
                                 <p className="mt-0.5 font-serif text-xl font-semibold tabular-nums">
@@ -890,6 +916,12 @@ export default function AdvertisingClient() {
                               </div>
                             </div>
 
+                            <p className="mt-3 rounded-lg border border-[#E6E1D6] bg-[#FAF8F4] px-3 py-2 text-[11px] leading-relaxed text-[#5C574F] dark:border-[#2B2925] dark:bg-[#111110] dark:text-[#A59F95]">
+                              Click protection active: self-clicks, bots, rapid
+                              accidental taps, duplicate clicks, and 24h repeats
+                              are automatically filtered and never billed.
+                            </p>
+
                             <h4 className="mt-5 text-xs font-semibold">
                               Last 30 days breakdown
                             </h4>
@@ -899,7 +931,7 @@ export default function AdvertisingClient() {
                               </p>
                             ) : dailyRows.length === 0 ? (
                               <p className="mt-2 text-xs text-[#5C574F] dark:text-[#A59F95]">
-                                No impressions recorded for this card yet.
+                                No impressions or clicks recorded for this card yet.
                               </p>
                             ) : (
                               <div className="mt-2 max-h-64 overflow-y-auto overflow-x-auto">
@@ -910,6 +942,7 @@ export default function AdvertisingClient() {
                                       <th className="py-2 text-right font-medium">Mob</th>
                                       <th className="py-2 text-right font-medium">Desk</th>
                                       <th className="py-2 text-right font-medium">Clk</th>
+                                      <th className="py-2 text-right font-medium">Filt</th>
                                       <th className="py-2 text-right font-medium">Spend</th>
                                     </tr>
                                   </thead>
@@ -920,6 +953,9 @@ export default function AdvertisingClient() {
                                         <td className="py-2 text-right">{r.mobile}</td>
                                         <td className="py-2 text-right">{r.desktop}</td>
                                         <td className="py-2 text-right">{r.clicks}</td>
+                                        <td className="py-2 text-right text-[#5C574F] dark:text-[#A59F95]">
+                                          {r.invalidClicks}
+                                        </td>
                                         <td className="py-2 text-right">
                                           {formatInrFromPaise(r.spendPaise)}
                                         </td>
@@ -1191,7 +1227,7 @@ export default function AdvertisingClient() {
                           onChange={() => togglePlacement('feed_card')}
                           className="h-4 w-4 accent-[#B43B1B]"
                         />
-                        News Feed (Mobile &amp; Desktop)
+                        Home Feed, Category Feeds &amp; Stories (Mobile &amp; Desktop)
                       </label>
                       <label className="inline-flex items-center gap-2">
                         <input
@@ -1200,7 +1236,7 @@ export default function AdvertisingClient() {
                           onChange={() => togglePlacement('sidebar')}
                           className="h-4 w-4 accent-[#B43B1B]"
                         />
-                        Story Sidebar (Desktop)
+                        Story Side Rails (Desktop)
                       </label>
                     </div>
                   </div>

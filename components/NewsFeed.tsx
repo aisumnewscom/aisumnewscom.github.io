@@ -49,6 +49,7 @@ import {
   groupArticlesByPeriod,
 } from '@/lib/article-grouping';
 
+import {getClientAdSeed, pickRandomAdInterval} from '@/lib/ad-interval';
 import {
   SUPPORTED_LANGUAGES,
   buildLocalizedCategoryPath,
@@ -69,24 +70,10 @@ interface ShareModalState {
 }
 
 const emptySubscribe = () => () => {};
-let clientAdSeed: number | null = null;
-
-function getClientAdSeed(): number {
-  if (clientAdSeed === null) {
-    clientAdSeed = Math.floor(Math.random() * 1_000_000) + 1;
-  }
-  return clientAdSeed;
-}
-
-function pickRandomAdInterval(seed: number, stepIndex: number): number {
-  // Deterministic 3 to 7 gap derived from session random seed + slot index
-  const mixed = Math.imul(seed ^ (stepIndex + 1), 2654435761) >>> 0;
-  return (mixed % 5) + 3;
-}
 
 type FeedGridItem =
   | {type: 'article'; article: InbriefArticle}
-  | {type: 'ad'; key: string};
+  | {type: 'ad'; key: string; slotIndex: number};
 
 function buildFeedWithAds(
   groups: ReturnType<typeof groupArticlesByPeriod>,
@@ -109,6 +96,7 @@ function buildFeedWithAds(
         items.push({
           type: 'ad',
           key: `inbrief-ad-${group.key}-${adSlotIndex}`,
+          slotIndex: adSlotIndex,
         });
         itemsSinceLastAd = 0;
         adSlotIndex += 1;
@@ -823,6 +811,7 @@ export default function NewsFeed({
                             key={item.key}
                             placement="feed_card"
                             variant="card"
+                            slotIndex={item.slotIndex}
                             adClient="ca-pub-0175657744917151"
                             adSlot="8597992858"
                             adFormat="auto"
