@@ -77,6 +77,53 @@ function mapTranslatedRow(row: TranslatedArticleRow): InbriefArticle | null {
   };
 }
 
+let publishColumnSupport: 'unknown' | 'yes' | 'no' = 'unknown';
+
+async function fetchJsonWithPublishFallback<T>(
+  buildEndpoint: (includePublishedFilter: boolean) => string,
+  cacheOption: RequestInit = {cache: 'no-store'}
+): Promise<{ok: boolean; status: number; data: T | null}> {
+  const headers = {
+    apikey: SUPABASE_PUBLISHABLE_KEY,
+    Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+    Accept: 'application/json',
+  };
+
+  if (publishColumnSupport !== 'no') {
+    const response = await fetch(buildEndpoint(true), {
+      headers,
+      ...cacheOption,
+    });
+    if (response.ok) {
+      publishColumnSupport = 'yes';
+      return {ok: true, status: response.status, data: (await response.json()) as T};
+    }
+    if (response.status === 400) {
+      const errText = await response.text().catch(() => '');
+      if (errText.includes('is_published')) {
+        publishColumnSupport = 'no';
+      } else {
+        return {ok: false, status: response.status, data: null};
+      }
+    } else {
+      return {ok: false, status: response.status, data: null};
+    }
+  }
+
+  const fallbackResponse = await fetch(buildEndpoint(false), {
+    headers,
+    ...cacheOption,
+  });
+  if (!fallbackResponse.ok) {
+    return {ok: false, status: fallbackResponse.status, data: null};
+  }
+  return {
+    ok: true,
+    status: fallbackResponse.status,
+    data: (await fallbackResponse.json()) as T,
+  };
+}
+
 export async function fetchArticlesPage(
   offset = 0,
   limit = ARTICLES_PAGE_SIZE,
@@ -90,24 +137,17 @@ export async function fetchArticlesPage(
       ? `&inbrief_articles.category=eq.${encodeURIComponent(categoryName)}`
       : '';
     const imageFilter = '&inbrief_articles.image_url=not.is.null&inbrief_articles.image_url=neq.';
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${imageFilter}&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`;
 
-    const response = await fetch(endpoint, {
-      headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
+    const result = await fetchJsonWithPublishFallback<TranslatedArticleRow[]>(
+      (withPub) =>
+        `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${imageFilter}${withPub ? '&inbrief_articles.is_published=eq.true' : ''}&order=translated_at.desc,article_id.desc&limit=${limit}&offset=${offset}`
+    );
 
-    if (!response.ok) {
-      throw new Error(`Failed to load translated articles (${response.status})`);
+    if (!result.ok || !Array.isArray(result.data)) {
+      throw new Error(`Failed to load translated articles (${result.status})`);
     }
 
-    const rows = (await response.json()) as TranslatedArticleRow[];
-    if (!Array.isArray(rows)) return [];
-    return rows
+    return result.data
       .map(mapTranslatedRow)
       .filter((item): item is InbriefArticle => item !== null);
   }
@@ -116,23 +156,17 @@ export async function fetchArticlesPage(
     ? `&category=eq.${encodeURIComponent(categoryName)}`
     : '';
   const imageFilter = '&image_url=not.is.null&image_url=neq.';
-  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${imageFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${limit}&offset=${offset}`;
 
-  const response = await fetch(endpoint, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-      Accept: 'application/json',
-    },
-    cache: 'no-store',
-  });
+  const result = await fetchJsonWithPublishFallback<InbriefArticle[]>(
+    (withPub) =>
+      `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${imageFilter}${withPub ? '&is_published=eq.true' : ''}&order=published_at.desc.nullslast,created_at.desc&limit=${limit}&offset=${offset}`
+  );
 
-  if (!response.ok) {
-    throw new Error(`Failed to load articles (${response.status})`);
+  if (!result.ok || !Array.isArray(result.data)) {
+    throw new Error(`Failed to load articles (${result.status})`);
   }
 
-  const data = (await response.json()) as InbriefArticle[];
-  return Array.isArray(data) ? data : [];
+  return result.data;
 }
 
 export async function fetchTodaysArticles(
@@ -155,22 +189,16 @@ export async function fetchTodaysArticles(
     let offset = 0;
 
     while (offset < MAX_TODAY_ARTICLES) {
-      const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${dateFilter}${imageFilter}&order=translated_at.desc,article_id.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+      const result = await fetchJsonWithPublishFallback<TranslatedArticleRow[]>(
+        (withPub) =>
+          `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}${categoryFilter}${dateFilter}${imageFilter}${withPub ? '&inbrief_articles.is_published=eq.true' : ''}&order=translated_at.desc,article_id.desc&limit=${BATCH_SIZE}&offset=${offset}`
+      );
 
-      const response = await fetch(endpoint, {
-        headers: {
-          apikey: SUPABASE_PUBLISHABLE_KEY,
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          Accept: 'application/json',
-        },
-        cache: 'no-store',
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to load today's translated articles (${response.status})`);
+      if (!result.ok) {
+        throw new Error(`Failed to load today's translated articles (${result.status})`);
       }
 
-      const rows = (await response.json()) as TranslatedArticleRow[];
+      const rows = result.data;
       if (!Array.isArray(rows) || rows.length === 0) {
         break;
       }
@@ -198,22 +226,16 @@ export async function fetchTodaysArticles(
   let offset = 0;
 
   while (offset < MAX_TODAY_ARTICLES) {
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${dateFilter}${imageFilter}&order=published_at.desc.nullslast,created_at.desc&limit=${BATCH_SIZE}&offset=${offset}`;
+    const result = await fetchJsonWithPublishFallback<InbriefArticle[]>(
+      (withPub) =>
+        `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}${categoryFilter}${dateFilter}${imageFilter}${withPub ? '&is_published=eq.true' : ''}&order=published_at.desc.nullslast,created_at.desc&limit=${BATCH_SIZE}&offset=${offset}`
+    );
 
-    const response = await fetch(endpoint, {
-      headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to load today's articles (${response.status})`);
+    if (!result.ok) {
+      throw new Error(`Failed to load today's articles (${result.status})`);
     }
 
-    const batch = (await response.json()) as InbriefArticle[];
+    const batch = result.data;
     if (!Array.isArray(batch) || batch.length === 0) {
       break;
     }
@@ -235,42 +257,26 @@ export async function fetchArticleById(
   const normalizedLang = normalizeLanguageCode(langCode);
 
   if (normalizedLang) {
-    const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}&article_id=eq.${id}&limit=1`;
-    const response = await fetch(endpoint, {
-      headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
-    if (!response.ok) {
+    const result = await fetchJsonWithPublishFallback<TranslatedArticleRow[]>(
+      (withPub) =>
+        `${SUPABASE_URL}/rest/v1/inbrief_translated?select=${TRANSLATED_SELECT}&language_code=eq.${encodeURIComponent(normalizedLang)}&article_id=eq.${id}${withPub ? '&inbrief_articles.is_published=eq.true' : ''}&limit=1`
+    );
+    if (!result.ok || !Array.isArray(result.data) || result.data.length === 0) {
       return null;
     }
-    const rows = (await response.json()) as TranslatedArticleRow[];
-    if (Array.isArray(rows) && rows.length > 0) {
-      return mapTranslatedRow(rows[0]);
-    }
+    return mapTranslatedRow(result.data[0]);
+  }
+
+  const result = await fetchJsonWithPublishFallback<InbriefArticle[]>(
+    (withPub) =>
+      `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}${withPub ? '&is_published=eq.true' : ''}&limit=1`
+  );
+
+  if (!result.ok || !Array.isArray(result.data) || result.data.length === 0) {
     return null;
   }
 
-  const endpoint = `${SUPABASE_URL}/rest/v1/inbrief_articles?select=${ARTICLE_SELECT}&id=eq.${id}&limit=1`;
-
-  const response = await fetch(endpoint, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-      Accept: 'application/json',
-    },
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    return null;
-  }
-
-  const data = (await response.json()) as InbriefArticle[];
-  return Array.isArray(data) && data.length > 0 ? data[0] : null;
+  return result.data[0];
 }
 
 export async function fetchArticleByIdForMetadata(

@@ -2,8 +2,9 @@
 
 import React, {useState} from 'react';
 import Link from 'next/link';
-import {Globe, Moon, Sun} from 'lucide-react';
+import {Globe, LayoutDashboard, Moon, Sun, UserRound} from 'lucide-react';
 import {useTheme} from './ThemeProvider';
+import {useAuth} from './AuthProvider';
 import {slugifyCategory} from '@/lib/categories';
 import {
   buildLocalizedCategoryPath,
@@ -33,9 +34,16 @@ export default function Header({
   onSelectCategory,
 }: HeaderProps) {
   const {theme, toggleTheme, mounted} = useTheme();
+  const {user, profile, loading: authLoading} = useAuth();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const activeLang = getLanguageInfo(langCode);
   const homeHref = buildLocalizedHomePath(langCode);
+
+  const displayName =
+    profile?.display_name?.trim() ||
+    user?.email?.split('@')[0] ||
+    'Account';
+  const shortName = displayName.split(/\s+/)[0] || 'Account';
 
   return (
     <>
@@ -108,45 +116,73 @@ export default function Header({
             })}
           </nav>
 
-          {/* Zone 3: Language settings & Theme toggle */}
+          {/* Zone 3: Optional Account / Dashboard (all settings live in Account Settings when signed in) */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Language settings"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E6E1D6] bg-white px-3 py-2 text-xs font-medium text-[#181613] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#CFC8B8] hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E]"
-            >
-              <Globe
-                className="h-3.5 w-3.5 text-[#B43B1B] dark:text-[#E05A36]"
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline">
-                {activeLang ? activeLang.name : 'Languages'}
-              </span>
-            </button>
+            {!authLoading && user ? (
+              <>
+                <Link
+                  href="/dashboard"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E6E1D6] bg-white px-3 py-2 text-xs font-medium text-[#181613] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#CFC8B8] hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E]"
+                >
+                  <LayoutDashboard
+                    className="h-3.5 w-3.5 text-[#B43B1B] dark:text-[#E05A36]"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Dashboard</span>
+                </Link>
+                <Link
+                  href="/account"
+                  aria-label="Account settings"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#181613] px-3 py-2 text-xs font-medium text-[#F8F6F1] whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#322E28] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:bg-[#F3F0EA] dark:text-[#111110] dark:hover:bg-[#DDD8CE]"
+                >
+                  <UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden max-w-[96px] truncate sm:inline">
+                    {shortName}
+                  </span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="Language settings"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E6E1D6] bg-white px-3 py-2 text-xs font-medium text-[#181613] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#CFC8B8] hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E]"
+                >
+                  <Globe
+                    className="h-3.5 w-3.5 text-[#B43B1B] dark:text-[#E05A36]"
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">
+                    {activeLang ? activeLang.name : 'Languages'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={
-                mounted && theme === 'dark'
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode'
-              }
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E6E1D6] bg-white px-3.5 py-2 text-xs font-medium text-[#181613] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#CFC8B8] hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E]"
-            >
-              {mounted && theme === 'dark' ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-[#E05A36]" aria-hidden="true" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-[#B43B1B]" aria-hidden="true" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
-              )}
-            </button>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label={
+                    mounted && theme === 'dark'
+                      ? 'Switch to light mode'
+                      : 'Switch to dark mode'
+                  }
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#E6E1D6] bg-white px-3 py-2 text-xs font-medium text-[#181613] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#CFC8B8] hover:bg-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:border-[#2B2925] dark:bg-[#1A1917] dark:text-[#F3F0EA] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E]"
+                >
+                  {mounted && theme === 'dark' ? (
+                    <Sun className="h-3.5 w-3.5 text-[#E05A36]" aria-hidden="true" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 text-[#B43B1B]" aria-hidden="true" />
+                  )}
+                </button>
+
+                <Link
+                  href="/account"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#B43B1B] px-3.5 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#993115] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B43B1B] dark:bg-[#E05A36] dark:text-[#111110] dark:hover:bg-[#EE6C48]"
+                >
+                  Sign in
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>

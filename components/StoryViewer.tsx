@@ -18,13 +18,16 @@ import {
   ChevronUp,
   ExternalLink,
   Loader2,
+  PenSquare,
   RefreshCw,
   Share2,
 } from 'lucide-react';
 import Header from './Header';
 import ShareModal from './ShareModal';
-import AdSenseUnit from './AdSenseUnit';
+import SponsoredAdSlot from './SponsoredAdSlot';
 import {useTheme} from './ThemeProvider';
+import {useAuth} from './AuthProvider';
+import {getArticleEditEligibility} from '@/lib/editorial';
 import {
   InbriefArticle,
   estimateReadSeconds,
@@ -83,6 +86,7 @@ export default function StoryViewer({
   const router = useRouter();
   const searchParams = useSearchParams();
   const {theme} = useTheme();
+  const {user, role} = useAuth();
 
   const activeLang = getLanguageInfo(langCode);
   const resolvedLangCode = activeLang?.code ?? null;
@@ -517,7 +521,11 @@ export default function StoryViewer({
         <main className="mx-auto flex w-full flex-1 items-stretch justify-center p-0 lg:max-w-[1280px] lg:items-center lg:gap-6 lg:px-6 lg:py-6 xl:max-w-[1360px] xl:gap-8">
           {/* Desktop Left Vertical Ad Rail */}
           <div className="hidden lg:flex lg:w-[150px] xl:w-[220px] shrink-0 items-center justify-center self-center">
-            <AdSenseUnit ariaLabel="Left sidebar advertisement" />
+            <SponsoredAdSlot
+              placement="sidebar"
+              variant="sidebar"
+              ariaLabel="Left sidebar advertisement"
+            />
           </div>
 
           <div className="relative flex w-full min-w-0 flex-1 flex-col lg:max-w-[760px]">
@@ -805,6 +813,21 @@ export default function StoryViewer({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {user &&
+                          getArticleEditEligibility(
+                            role,
+                            currentArticle.published_at,
+                            currentArticle.created_at
+                          ).canEdit && (
+                            <Link
+                              href={`/dashboard?article=${currentArticle.id}&mode=${resolvedLangCode ? 'translation' : 'english'}${resolvedLangCode ? `&lang=${encodeURIComponent(resolvedLangCode)}` : ''}`}
+                              className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E6E1D6] bg-transparent px-2.5 py-1 text-[11px] font-medium text-[#5C574F] whitespace-nowrap transition-colors hover:border-[#CFC8B8] hover:bg-[#F3EFE6] hover:text-[#181613] dark:border-[#2B2925] dark:text-[#A59F95] dark:hover:border-[#3E3A34] dark:hover:bg-[#23211E] dark:hover:text-[#F3F0EA]"
+                            >
+                              <PenSquare className="h-3 w-3" aria-hidden="true" />
+                              <span>Edit</span>
+                            </Link>
+                          )}
+
                         {getSafeExternalUrl(currentArticle.source_url) && (
                           <a
                             href={getSafeExternalUrl(currentArticle.source_url)!}
@@ -843,7 +866,11 @@ export default function StoryViewer({
 
           {/* Desktop Right Vertical Ad Rail */}
           <div className="hidden lg:flex lg:w-[150px] xl:w-[220px] shrink-0 items-center justify-center self-center">
-            <AdSenseUnit ariaLabel="Right sidebar advertisement" />
+            <SponsoredAdSlot
+              placement="sidebar"
+              variant="sidebar"
+              ariaLabel="Right sidebar advertisement"
+            />
           </div>
         </main>
 

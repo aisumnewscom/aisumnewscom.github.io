@@ -17,7 +17,7 @@ import {SITE_LOGO_PATH, getPublicAssetPath} from '@/lib/assets';
 import LanguageBar from './LanguageBar';
 import ArticleCard from './ArticleCard';
 import ShareModal from './ShareModal';
-import AdSenseUnit from './AdSenseUnit';
+import SponsoredAdSlot from './SponsoredAdSlot';
 import {useTheme} from './ThemeProvider';
 import {
   InbriefArticle,
@@ -819,8 +819,9 @@ export default function NewsFeed({
                             isSharing={sharingArticleId === item.article.id}
                           />
                         ) : (
-                          <AdSenseUnit
+                          <SponsoredAdSlot
                             key={item.key}
+                            placement="feed_card"
                             variant="card"
                             adClient="ca-pub-0175657744917151"
                             adSlot="8597992858"

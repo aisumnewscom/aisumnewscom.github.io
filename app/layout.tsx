@@ -2,6 +2,7 @@ import type {Metadata} from 'next';
 import Script from 'next/script';
 import './globals.css';
 import {ThemeProvider} from '@/components/ThemeProvider';
+import {AuthProvider} from '@/components/AuthProvider';
 import MobileAppPrompt from '@/components/MobileAppPrompt';
 
 import {resolveSitemapBaseUrl} from '@/lib/sitemap-xml';
@@ -119,8 +120,10 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
         suppressHydrationWarning
       >
         <ThemeProvider>
-          {children}
-          <MobileAppPrompt />
+          <AuthProvider>
+            {children}
+            <MobileAppPrompt />
+          </AuthProvider>
         </ThemeProvider>
         <Script
           id="google-adsense"
