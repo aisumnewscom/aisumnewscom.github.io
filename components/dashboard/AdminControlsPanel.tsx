@@ -698,6 +698,13 @@ export default function AdminControlsPanel({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
+                        {ad.clicks_total} clicks
+                        {Number(ad.clicks_invalid || 0) > 0
+                          ? ` (${ad.clicks_invalid} filtered)`
+                          : ''}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
                         {formatInrFromPaise(ad.spent_paise)}
                       </span>
                     </div>

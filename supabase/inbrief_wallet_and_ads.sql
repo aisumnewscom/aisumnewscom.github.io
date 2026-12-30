@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS public.inbrief_ads (
   clicks_total bigint NOT NULL DEFAULT 0,
   clicks_mobile bigint NOT NULL DEFAULT 0,
   clicks_desktop bigint NOT NULL DEFAULT 0,
+  clicks_invalid bigint NOT NULL DEFAULT 0,
   review_note text,
   revoke_reason text,
   reviewed_by uuid REFERENCES public.inbrief_profiles(id) ON DELETE SET NULL,
@@ -246,6 +247,9 @@ BEGIN
   ALTER TABLE public.inbrief_ads
     ADD CONSTRAINT inbrief_ads_format_check
     CHECK (format IN ('portrait_mixed', 'portrait_image_fullscreen', 'text_only'));
+
+  ALTER TABLE public.inbrief_ads
+    ADD COLUMN IF NOT EXISTS clicks_invalid bigint NOT NULL DEFAULT 0;
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_inbrief_ads_active
@@ -275,11 +279,36 @@ CREATE TABLE IF NOT EXISTS public.inbrief_ad_clicks (
   device_type text NOT NULL CHECK (device_type IN ('mobile', 'desktop')),
   placement text NOT NULL DEFAULT 'feed_card',
   session_key text,
+  is_valid boolean NOT NULL DEFAULT true,
+  cost_paise integer NOT NULL DEFAULT 0,
+  visitor_hash text,
+  network_hash text,
+  invalid_reason text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Idempotent migration for existing deployments to add invalid-click & CPC audit columns
+ALTER TABLE public.inbrief_ad_clicks
+  ADD COLUMN IF NOT EXISTS is_valid boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS cost_paise integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS visitor_hash text,
+  ADD COLUMN IF NOT EXISTS network_hash text,
+  ADD COLUMN IF NOT EXISTS invalid_reason text;
+
 CREATE INDEX IF NOT EXISTS idx_inbrief_ad_clicks_ad_date
   ON public.inbrief_ad_clicks (ad_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_inbrief_ad_clicks_visitor_window
+  ON public.inbrief_ad_clicks (ad_id, visitor_hash, created_at DESC)
+  WHERE is_valid = true AND visitor_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_inbrief_ad_clicks_visitor_global
+  ON public.inbrief_ad_clicks (visitor_hash, created_at DESC)
+  WHERE is_valid = true AND visitor_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_inbrief_ad_clicks_network_window
+  ON public.inbrief_ad_clicks (ad_id, network_hash, created_at DESC)
+  WHERE is_valid = true AND network_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_inbrief_ad_clicks_session_window
+  ON public.inbrief_ad_clicks (ad_id, session_key, created_at DESC)
+  WHERE session_key IS NOT NULL;
 
 -- ============================================================================
 -- Storage Buckets for Ad Creatives (public) & Verification Docs (private)
@@ -1353,34 +1382,225 @@ BEGIN
 END;
 $$;
 
+-- Fair CPC (₹5.00 = 500 paise) + Google-style Invalid Click Protection
+DROP FUNCTION IF EXISTS public.inbrief_record_ad_click(bigint, text, text, text);
+DROP FUNCTION IF EXISTS public.inbrief_record_ad_click(bigint, text, text, text, text, text, integer, boolean, text);
+
 CREATE OR REPLACE FUNCTION public.inbrief_record_ad_click(
   p_ad_id bigint,
   p_device_type text DEFAULT 'desktop',
   p_placement text DEFAULT 'feed_card',
-  p_session_key text DEFAULT NULL
+  p_session_key text DEFAULT NULL,
+  p_visitor_hash text DEFAULT NULL,
+  p_network_hash text DEFAULT NULL,
+  p_dwell_ms integer DEFAULT NULL,
+  p_client_valid boolean DEFAULT true,
+  p_client_reason text DEFAULT NULL
 )
-RETURNS boolean
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, auth
 AS $$
 DECLARE
-  v_device text := CASE WHEN lower(p_device_type) = 'mobile' THEN 'mobile' ELSE 'desktop' END;
+  v_uid uuid := auth.uid();
+  v_ad public.inbrief_ads;
+  v_wallet public.inbrief_wallets;
+  v_device text := CASE WHEN lower(coalesce(p_device_type, '')) = 'mobile' THEN 'mobile' ELSE 'desktop' END;
+  v_placement text := coalesce(nullif(trim(p_placement), ''), 'feed_card');
+  v_session_key text := nullif(trim(coalesce(p_session_key, '')), '');
+  v_headers jsonb := '{}'::jsonb;
+  v_ua text := '';
+  v_ip text := '';
+  v_visitor_hash text := nullif(trim(coalesce(p_visitor_hash, '')), '');
+  v_network_hash text := nullif(trim(coalesce(p_network_hash, '')), '');
+  v_invalid_reason text := NULL;
+  v_remaining_budget bigint;
+  v_click_cost integer := 500; -- ₹5.00 per valid click
+  v_new_balance bigint;
+  v_day_key text := p_ad_id::text || ':' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD');
 BEGIN
-  UPDATE public.inbrief_ads
-  SET clicks_total = clicks_total + 1,
-      clicks_mobile = clicks_mobile + CASE WHEN v_device = 'mobile' THEN 1 ELSE 0 END,
-      clicks_desktop = clicks_desktop + CASE WHEN v_device = 'desktop' THEN 1 ELSE 0 END
-  WHERE id = p_ad_id AND status = 'approved';
-
-  IF NOT FOUND THEN
-    RETURN false;
+  SELECT * INTO v_ad FROM public.inbrief_ads WHERE id = p_ad_id FOR UPDATE;
+  IF NOT FOUND OR v_ad.status <> 'approved' THEN
+    RETURN jsonb_build_object('charged', false, 'valid', false, 'cost_paise', 0, 'reason', 'inactive_ad');
   END IF;
 
-  INSERT INTO public.inbrief_ad_clicks (ad_id, device_type, placement, session_key)
-  VALUES (p_ad_id, v_device, coalesce(p_placement, 'feed_card'), nullif(trim(coalesce(p_session_key, '')), ''));
+  IF nullif(trim(coalesce(v_ad.target_url, '')), '') IS NULL THEN
+    RETURN jsonb_build_object('charged', false, 'valid', false, 'cost_paise', 0, 'reason', 'no_target_url');
+  END IF;
 
-  RETURN true;
+  -- Extract server HTTP headers as fallback if client hashes are omitted
+  BEGIN
+    v_headers := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb;
+  EXCEPTION WHEN OTHERS THEN
+    v_headers := '{}'::jsonb;
+  END;
+  v_ua := coalesce(v_headers->>'user-agent', '');
+  v_ip := coalesce(
+    nullif(trim(split_part(coalesce(v_headers->>'x-forwarded-for', ''), ',', 1)), ''),
+    nullif(trim(coalesce(v_headers->>'cf-connecting-ip', '')), ''),
+    nullif(trim(coalesce(v_headers->>'x-real-ip', '')), ''),
+    ''
+  );
+
+  IF v_network_hash IS NULL AND (v_ip <> '' OR v_ua <> '') THEN
+    v_network_hash := md5(v_ip || '|' || v_ua);
+  END IF;
+  IF v_visitor_hash IS NULL THEN
+    v_visitor_hash := coalesce(v_network_hash, v_session_key);
+  END IF;
+
+  -- 1. Advertiser self-click protection
+  IF v_uid IS NOT NULL AND v_uid = v_ad.owner_id THEN
+    v_invalid_reason := 'self_click';
+  -- 2. Upstream server pre-validation / untrusted synthetic click
+  ELSIF NOT coalesce(p_client_valid, true) THEN
+    v_invalid_reason := coalesce(nullif(trim(p_client_reason), ''), 'bot_suspected');
+  -- 3. Known crawler / automated tool User-Agent
+  ELSIF v_ua ~* '(bot|crawl|spider|slurp|headless|puppeteer|playwright|selenium|curl/|wget/|python-requests|httpclient|lighthouse|pagespeed|ahrefs|semrush|bingpreview|facebookexternalhit|whatsapp)' THEN
+    v_invalid_reason := 'bot_suspected';
+  -- 4. Ultra-fast accidental or automated tap (< 350ms after render)
+  ELSIF p_dwell_ms IS NOT NULL AND p_dwell_ms < 350 THEN
+    v_invalid_reason := 'too_fast';
+  -- 5. Double-click / duplicate click in the same ad view session (24h window)
+  ELSIF v_session_key IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.inbrief_ad_clicks
+    WHERE ad_id = p_ad_id
+      AND session_key = v_session_key
+      AND created_at >= now() - interval '24 hours'
+  ) THEN
+    v_invalid_reason := 'duplicate_session';
+  -- 6. Same visitor 24-hour cooldown per ad (no repeat charges for the same user)
+  ELSIF v_visitor_hash IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.inbrief_ad_clicks
+    WHERE ad_id = p_ad_id
+      AND visitor_hash = v_visitor_hash
+      AND is_valid = true
+      AND created_at >= now() - interval '24 hours'
+  ) THEN
+    v_invalid_reason := 'cooldown_24h';
+  -- 7. Network/IP + UA incognito-bypass shield (max 2 valid clicks per ad per hour from one IP+UA)
+  ELSIF v_network_hash IS NOT NULL AND (
+    SELECT count(*) FROM public.inbrief_ad_clicks
+    WHERE ad_id = p_ad_id
+      AND network_hash = v_network_hash
+      AND is_valid = true
+      AND created_at >= now() - interval '1 hour'
+  ) >= 2 THEN
+    v_invalid_reason := 'network_cooldown';
+  -- 8. Cross-ad click-bombing velocity limit (max 5 valid ad clicks per hour per visitor)
+  ELSIF v_visitor_hash IS NOT NULL AND (
+    SELECT count(*) FROM public.inbrief_ad_clicks
+    WHERE visitor_hash = v_visitor_hash
+      AND is_valid = true
+      AND created_at >= now() - interval '1 hour'
+  ) >= 5 THEN
+    v_invalid_reason := 'velocity_limit';
+  -- 9. Campaign burst circuit breaker (max 30 valid clicks per minute per ad)
+  ELSIF (
+    SELECT count(*) FROM public.inbrief_ad_clicks
+    WHERE ad_id = p_ad_id
+      AND is_valid = true
+      AND created_at >= now() - interval '1 minute'
+  ) >= 30 THEN
+    v_invalid_reason := 'burst_shield';
+  END IF;
+
+  -- Record invalid/false click at ₹0.00 cost so advertiser is never billed
+  IF v_invalid_reason IS NOT NULL THEN
+    UPDATE public.inbrief_ads
+    SET clicks_invalid = clicks_invalid + 1,
+        updated_at = now()
+    WHERE id = p_ad_id;
+
+    INSERT INTO public.inbrief_ad_clicks (
+      ad_id, device_type, placement, session_key,
+      is_valid, cost_paise, visitor_hash, network_hash, invalid_reason
+    )
+    VALUES (
+      p_ad_id, v_device, v_placement, v_session_key,
+      false, 0, v_visitor_hash, v_network_hash, v_invalid_reason
+    );
+
+    RETURN jsonb_build_object(
+      'charged', false,
+      'valid', false,
+      'cost_paise', 0,
+      'reason', v_invalid_reason
+    );
+  END IF;
+
+  -- Respect campaign budget cap (never overspend)
+  IF v_ad.budget_paise IS NOT NULL THEN
+    v_remaining_budget := v_ad.budget_paise - v_ad.spent_paise;
+    IF v_remaining_budget <= 0 THEN
+      RETURN jsonb_build_object('charged', false, 'valid', false, 'cost_paise', 0, 'reason', 'budget_exhausted');
+    END IF;
+    v_click_cost := least(500, v_remaining_budget)::integer;
+  END IF;
+
+  -- Lock advertiser wallet & enforce ₹10.00 minimum balance rule
+  SELECT * INTO v_wallet FROM public.inbrief_wallets WHERE user_id = v_ad.owner_id FOR UPDATE;
+  IF NOT FOUND OR v_wallet.balance_paise < 1000 THEN
+    PERFORM public.inbrief_internal_stop_ads_for_low_balance(
+      v_ad.owner_id,
+      coalesce(v_wallet.balance_paise, 0)
+    );
+    RETURN jsonb_build_object('charged', false, 'valid', false, 'cost_paise', 0, 'reason', 'low_balance');
+  END IF;
+
+  UPDATE public.inbrief_wallets
+  SET balance_paise = balance_paise - v_click_cost,
+      total_spent_paise = total_spent_paise + v_click_cost,
+      updated_at = now()
+  WHERE user_id = v_ad.owner_id
+  RETURNING balance_paise INTO v_new_balance;
+
+  UPDATE public.inbrief_ads
+  SET spent_paise = spent_paise + v_click_cost,
+      clicks_total = clicks_total + 1,
+      clicks_mobile = clicks_mobile + CASE WHEN v_device = 'mobile' THEN 1 ELSE 0 END,
+      clicks_desktop = clicks_desktop + CASE WHEN v_device = 'desktop' THEN 1 ELSE 0 END,
+      updated_at = now()
+  WHERE id = p_ad_id;
+
+  INSERT INTO public.inbrief_ad_clicks (
+    ad_id, device_type, placement, session_key,
+    is_valid, cost_paise, visitor_hash, network_hash, invalid_reason
+  )
+  VALUES (
+    p_ad_id, v_device, v_placement, v_session_key,
+    true, v_click_cost, v_visitor_hash, v_network_hash, NULL
+  );
+
+  INSERT INTO public.inbrief_wallet_transactions (
+    user_id, tx_type, amount_paise, balance_after_paise,
+    reference_type, reference_id, description
+  )
+  VALUES (
+    v_ad.owner_id, 'ad_spend', -v_click_cost, v_new_balance,
+    'ad_clicks_daily', v_day_key,
+    format('Ad #%s daily valid clicks (₹5.00 / valid click)', p_ad_id)
+  )
+  ON CONFLICT (user_id, tx_type, reference_type, reference_id)
+  WHERE tx_type = 'ad_spend'
+  DO UPDATE SET
+    amount_paise = inbrief_wallet_transactions.amount_paise - v_click_cost,
+    balance_after_paise = v_new_balance,
+    created_at = now();
+
+  -- If this click dropped the wallet below ₹10.00, stop all active ads & notify user
+  IF v_new_balance < 1000 THEN
+    PERFORM public.inbrief_internal_stop_ads_for_low_balance(v_ad.owner_id, v_new_balance);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'charged', true,
+    'valid', true,
+    'cost_paise', v_click_cost,
+    'reason', NULL,
+    'low_balance_stopped', (v_new_balance < 1000)
+  );
 END;
 $$;
 
@@ -1399,4 +1619,4 @@ GRANT EXECUTE ON FUNCTION public.inbrief_mark_all_notifications_read() TO authen
 GRANT EXECUTE ON FUNCTION public.inbrief_enforce_my_ad_balance() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.inbrief_get_active_ads(text, integer) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.inbrief_record_ad_impression(bigint, text, text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.inbrief_record_ad_click(bigint, text, text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.inbrief_record_ad_click(bigint, text, text, text, text, text, integer, boolean, text) TO anon, authenticated;
